@@ -10,7 +10,7 @@
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
-const LS_KEY = "mxlap.v1";
+const LS_KEY = "mxscore.v1";
 
 function uid(prefix) {
   return (prefix || "id") + "_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -135,11 +135,13 @@ const MOTO1_POINTS = [20, 17, 15, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const MOTO2_POINTS = [25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 
 // Shared league (Supabase). The anon key is publishable and safe to include.
+// syncKey is left blank so the public site is READ-ONLY; the scorer enters the
+// key in Settings → Shared league to unlock writing.
 const CLOUD_CONFIG = {
   url: "https://ekpggtabffphfsxnbyak.supabase.co",
   anonKey: "sb_publishable_9LjSdKB_mmjced4GhO7aJA_uQTC_xvY",
   leagueCode: "mxscore",
-  syncKey: "mxscore2026",
+  syncKey: "",
 };
 
 function seedState() {
@@ -1355,16 +1357,16 @@ function renderSettings() {
     <div class="card settings-section">
       <div class="card-head"><h2>Shared league (cloud)</h2><p>Sync across devices with Supabase</p></div>
       <div class="card-body" style="max-width:560px">
-        <p class="desc">Optional. Syncs riders, races and results between a scorer device and a display device. One device creates the league; others download it and stay in sync automatically. See the README for one-time setup.</p>
+        <p class="desc">This site is ${cloudWritable() ? "connected as the <b>scorer</b> (read &amp; write)" : "connected <b>read-only</b> (viewers can see the leaderboard but not edit)"}. The scorer enters the sync key to unlock writing.</p>
         <div class="field"><label>Supabase project URL</label><input class="input" id="cloudUrl" value="${esc(c.url)}" placeholder="https://xxxx.supabase.co" autocomplete="off" /></div>
         <div class="field"><label>Supabase anon (publishable) key</label><input class="input" id="cloudAnon" value="${esc(c.anonKey)}" placeholder="eyJhbGci…" autocomplete="off" /></div>
         <div class="field-row">
           <div class="field"><label>League code</label><input class="input" id="cloudLeague" value="${esc(c.leagueCode)}" placeholder="spring-series" autocomplete="off" /></div>
-          <div class="field"><label>Sync key (secret)</label><input class="input" id="cloudKey" value="${esc(c.syncKey)}" placeholder="a shared secret" autocomplete="off" /></div>
+          <div class="field"><label>Sync key <span class="muted">(blank = read-only)</span></label><input class="input" id="cloudKey" value="${esc(c.syncKey)}" placeholder="leave blank to view only" autocomplete="off" /></div>
         </div>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-primary" data-action="cloud-connect">${cloudConfigured() ? "Reconnect" : "Connect"}</button>
-          ${cloudConfigured() ? '<button class="btn btn-danger" data-action="cloud-disconnect">Disconnect</button>' : ""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" data-action="cloud-connect">${cloudWritable() ? "Reconnect" : "Connect"}</button>
+          ${cloudWritable() ? '<button class="btn btn-danger" data-action="cloud-disconnect">Switch to read-only</button>' : ""}
         </div>
       </div>
     </div>
@@ -1496,10 +1498,14 @@ function importBackup(file) {
     try {
       const data = JSON.parse(reader.result);
       if (!data || !Array.isArray(data.riders) || !data.settings) throw new Error("bad");
-      state = data;
-      save(); applyTheme();
+      const cloud = state.settings.cloud; // keep this device's connection
+      state = ensureState(data);
+      state.settings.cloud = cloud;
+      persistLocal();
+      applyTheme();
       showView("leaderboard");
-      toast("Backup restored.", "ok");
+      replaceCloud();
+      toast("Backup restored and pushed to the shared league.", "ok");
     } catch (e) {
       toast("That file is not a valid MXScore backup.", "error");
     }
@@ -1509,20 +1515,29 @@ function importBackup(file) {
 
 function resetDemo() {
   if (!confirm("Reset everything to the demo data? This cannot be undone.")) return;
+  const cloud = state.settings.cloud; // keep this device's connection
   state = seedState();
-  save(); applyTheme();
+  state.settings.cloud = cloud;
+  persistLocal();
+  applyTheme();
   showView("leaderboard");
+  replaceCloud();
   toast("Reset to demo data.");
 }
 
 /* ------------------------------ cloud sync ------------------------------ */
 
-const VERSION_KEY = "mxlap.version";
+const VERSION_KEY = "mxscore.version";
 let localVersion = 0;
 let pushTimer = null;
 let syncTimer = null;
 
 function cloudConfigured() {
+  const c = state.settings.cloud || {};
+  return !!(c.url && c.anonKey && c.leagueCode);
+}
+
+function cloudWritable() {
   const c = state.settings.cloud || {};
   return !!(c.url && c.anonKey && c.leagueCode && c.syncKey);
 }
@@ -1535,7 +1550,8 @@ function setSyncStatus(status) {
   if (txt) txt.textContent =
     status === "synced" ? "Synced" :
     status === "syncing" ? "Syncing…" :
-    status === "error" ? "Sync error" : "This device only";
+    status === "error" ? "Sync error" :
+    status === "readonly" ? "Read-only" : "This device only";
 }
 
 async function rpc(name, params) {
@@ -1564,13 +1580,13 @@ function persistVersion() {
 }
 
 function queuePush() {
-  if (!cloudConfigured()) return;
+  if (!cloudWritable()) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(pushNow, 900);
 }
 
 async function pushNow() {
-  if (!cloudConfigured()) return;
+  if (!cloudWritable()) return;
   const c = state.settings.cloud;
   setSyncStatus("syncing");
   try {
@@ -1592,17 +1608,21 @@ async function pullNow() {
   if (!cloudConfigured()) return;
   const c = state.settings.cloud;
   try {
-    const res = await rpc("lap_get", { p_id: c.leagueCode, p_key: c.syncKey });
+    const res = await rpc("lap_get", { p_id: c.leagueCode });
     if (!res.exists) {
-      const b = await rpc("lap_bootstrap", { p_id: c.leagueCode, p_key: c.syncKey, p_name: state.settings.leagueName, p_state: state });
-      localVersion = b.version; persistVersion();
-      setSyncStatus("synced");
+      if (cloudWritable()) {
+        const b = await rpc("lap_bootstrap", { p_id: c.leagueCode, p_key: c.syncKey, p_name: state.settings.leagueName, p_state: state });
+        localVersion = b.version; persistVersion();
+        setSyncStatus("synced");
+      } else {
+        setSyncStatus("readonly");
+      }
       return;
     }
     if (res.version > localVersion) {
       state = ensureState(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
     }
-    setSyncStatus("synced");
+    setSyncStatus(cloudWritable() ? "synced" : "readonly");
   } catch (e) {
     setSyncStatus("error");
   }
@@ -1644,21 +1664,28 @@ async function connectCloud() {
   const anonKey = $("#cloudAnon").value.trim();
   const leagueCode = slugify($("#cloudLeague").value);
   const syncKey = $("#cloudKey").value.trim();
-  if (!url || !anonKey || !leagueCode || !syncKey) { toast("Fill in all the cloud fields.", "error"); return; }
+  if (!url || !anonKey || !leagueCode) { toast("Fill in URL, anon key and league code.", "error"); return; }
   state.settings.cloud = { url: url, anonKey: anonKey, leagueCode: leagueCode, syncKey: syncKey };
   persistLocal();
   setSyncStatus("syncing");
   try {
-    const res = await rpc("lap_get", { p_id: leagueCode, p_key: syncKey });
+    const res = await rpc("lap_get", { p_id: leagueCode });
     if (res.exists) {
       state = ensureState(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
-      toast("Connected — league downloaded.", "ok");
-    } else {
+      toast(syncKey ? "Connected — league downloaded." : "Connected — read-only view.", "ok");
+      setSyncStatus(syncKey ? "synced" : "readonly");
+    } else if (syncKey) {
       const b = await rpc("lap_bootstrap", { p_id: leagueCode, p_key: syncKey, p_name: state.settings.leagueName, p_state: state });
       localVersion = b.version; persistVersion();
       toast("Connected — league created.", "ok");
+      setSyncStatus("synced");
+    } else {
+      toast("No league yet — ask the scorer to create it first.", "error");
+      setSyncStatus("readonly");
+      startSyncPolling();
+      renderSettings();
+      return;
     }
-    setSyncStatus("synced");
     startSyncPolling();
     renderSettings();
   } catch (e) {
@@ -1668,13 +1695,22 @@ async function connectCloud() {
 }
 
 function disconnectCloud() {
-  if (!confirm("Disconnect this device from the shared league? Local data is kept.")) return;
-  state.settings.cloud = { url: "", anonKey: "", leagueCode: "", syncKey: "" };
+  if (!confirm("Switch this device to read-only? It will keep viewing the league but can no longer write.")) return;
+  state.settings.cloud.syncKey = "";
   persistLocal();
-  stopSyncPolling();
-  setSyncStatus("local");
+  setSyncStatus("readonly");
   renderSettings();
-  toast("Disconnected from the shared league.");
+  toast("Now read-only — viewing only.");
+}
+
+// Force-replace the cloud state (used by backup import / reset to demo).
+async function replaceCloud() {
+  if (!cloudWritable()) return;
+  const c = state.settings.cloud;
+  try {
+    const res = await rpc("lap_replace", { p_id: c.leagueCode, p_key: c.syncKey, p_state: state });
+    if (res.ok) { localVersion = res.version; persistVersion(); }
+  } catch (e) { /* keep local; a normal push will retry on next save */ }
 }
 
 /* ------------------------------ public display ------------------------------ */

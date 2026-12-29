@@ -58,19 +58,20 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 - Press **F** for true fullscreen, or **Esc** to exit.
 
 ### Shared league (cloud sync)
-- This site is **already connected** to a Supabase project (league code `mxscore`), so the scorer records laps on one device and every other device/viewer pulls the live leaderboard automatically (every 5 seconds) — no cables needed.
-- The first device to open the site creates the league; everyone else downloads it and stays in sync.
+- This site is **already connected** to a Supabase project (league code `mxscore`). Everyone who opens the site **auto-syncs every 5 seconds** — no cables needed.
+- **Read-only by default:** viewers see the live leaderboard but cannot edit anything. The **scorer** unlocks writing by entering the **sync key** in **Settings → Shared league**.
+- The scorer device creates the league (first time it connects) and records laps; everyone else pulls the live standings.
 
-#### Changing the connection
-- To point at a different Supabase project or league, open **Settings → Shared league** in the app and enter a new URL, anon key, league code and sync key, then tap **Connect**.
+#### Changing the connection / becoming the scorer
+- Open **Settings → Shared league**. Fill in the URL, anon key and league code, and enter the **sync key** to write. Leave the sync key blank to stay read-only.
 - For a brand-new project, create one at [supabase.com](https://supabase.com), run the whole contents of `supabase-setup.sql` in the **SQL Editor**, and copy the **Project URL** and **anon (public) key** from **Project Settings → API**.
 
-> The Supabase **anon key is safe to include** in the app — access is protected by the sync key and server functions. Never share your **service role key** or database password. Note: the default sync key (`mxscore2026`) is included in this public site, which is fine for a race-day leaderboard but means anyone can write results. Ask for a read-only public mode if you want to keep the write key private.
+> The Supabase **anon key is safe to include** in the app. Writing is protected by the **sync key** (kept only on the scorer's device). Never share your **service role key** or database password.
 
 ### Settings
 - League name, rider classes, default laps and theme (light / dark).
 - Edit the **Moto 1** and **Moto 2** points tables — add or remove finishing positions.
-- Export a full JSON backup, restore a backup, or reset to demo data.
+- **Export / Import / Reset** now work on the shared league: importing a backup or resetting to demo replaces the cloud data (and every device updates), not just this browser.
 
 ## Points & ranking rules
 
@@ -84,7 +85,7 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 
 ## Data & backups
 
-Everything is stored in the browser's `localStorage` under `mxlap.v1`.
+Everything is stored in the browser's `localStorage` under `mxscore.v1`.
 
 - **Back up regularly:** Settings → Data → **Export backup**.
 - **Restore:** Settings → Data → **Import backup**.
