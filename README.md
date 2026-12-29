@@ -58,19 +58,14 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 - Press **F** for true fullscreen, or **Esc** to exit.
 
 ### Shared league (cloud sync)
-- Keep a **scorer device** and a **display device** on the same data using a free Supabase project.
-- The scorer records laps; every change is pushed to the cloud. The display device pulls updates automatically (every 5 seconds) and shows the live leaderboard — no cables needed.
-- One device creates the league, the others download it.
+- This site is **already connected** to a Supabase project (league code `mxscore`), so the scorer records laps on one device and every other device/viewer pulls the live leaderboard automatically (every 5 seconds) — no cables needed.
+- The first device to open the site creates the league; everyone else downloads it and stays in sync.
 
-#### One-time setup
-1. Create a free project at [supabase.com](https://supabase.com), open **SQL Editor**, and run the whole contents of `supabase-setup.sql`.
-2. In **Project Settings → API**, copy the **Project URL** and the **anon (public) key**.
-3. In MXScore, open **Settings → Shared league**, paste the URL and anon key, and choose:
-   - a **League code** (a short slug like `spring-series`), and
-   - a **Sync key** (a secret phrase you make up — it protects the league).
-4. Tap **Connect**. The first device creates the league; any later device with the same code + key downloads it and stays in sync.
+#### Changing the connection
+- To point at a different Supabase project or league, open **Settings → Shared league** in the app and enter a new URL, anon key, league code and sync key, then tap **Connect**.
+- For a brand-new project, create one at [supabase.com](https://supabase.com), run the whole contents of `supabase-setup.sql` in the **SQL Editor**, and copy the **Project URL** and **anon (public) key** from **Project Settings → API**.
 
-> The Supabase **anon key is safe to include** in the app — access is protected by your sync key and server functions. Never share your **service role key** or database password.
+> The Supabase **anon key is safe to include** in the app — access is protected by the sync key and server functions. Never share your **service role key** or database password. Note: the default sync key (`mxscore2026`) is included in this public site, which is fine for a race-day leaderboard but means anyone can write results. Ask for a read-only public mode if you want to keep the write key private.
 
 ### Settings
 - League name, rider classes, default laps and theme (light / dark).
