@@ -390,51 +390,104 @@ function showView(name) {
 function renderLeaderboard() {
   const races = allRaces();
   const finished = races.filter(r => r.status === "finished").length;
-  const standings = computeStandings(lbClass);
+  const activeRiders = state.riders.filter(r => r.active).length;
   const classes = availableClasses();
-  const leader = standings[0];
+  const overall = computeStandings("All");
+  const overallLeader = overall[0];
 
   const chips = ['<button class="chip' + (lbClass === "All" ? " active" : "") + '" data-action="lb-class" data-value="All">All classes</button>']
     .concat(classes.map(c => '<button class="chip' + (lbClass === c ? " active" : "") + '" data-action="lb-class" data-value="' + esc(c) + '">' + esc(c) + "</button>"))
     .join("");
 
+  const showClasses = lbClass === "All" ? classes : [lbClass];
+  const blocks = showClasses.map(c => {
+    const s = computeStandings(c);
+    return s.length ? classBlockHtml(c, s) : "";
+  }).join("");
+
+  $("#leaderboardPage").innerHTML = `
+    <div class="lb-hero">
+      <div class="lb-checker" aria-hidden="true"></div>
+      <div class="lb-hero-inner">
+        <div class="lb-hero-main">
+          <p class="lb-eyebrow">🏁 ${esc(state.settings.leagueName)}</p>
+          <h2>Championship Standings</h2>
+          <p class="lb-sub">${finished} race${finished === 1 ? "" : "s"} finished · ${activeRiders} rider${activeRiders === 1 ? "" : "s"}</p>
+        </div>
+        <div class="lb-hero-side">
+          <div class="lb-champ">
+            <span class="lb-champ-label">Points leader</span>
+            ${overallLeader
+              ? `<span class="lb-champ-name">${esc(overallLeader.rider.name)}</span><span class="lb-champ-pts">${overallLeader.points} pts</span>`
+              : '<span class="muted">—</span>'}
+          </div>
+          <button class="btn btn-sm" data-action="lb-export">Export CSV</button>
+        </div>
+      </div>
+    </div>
+    <div class="chips" style="margin-top:0">${chips}</div>
+    ${blocks || `<div class="card"><div class="empty"><div class="big">🏁</div><p>No results yet.</p><p>Finish a race to build the leaderboard.</p></div></div>`}`;
+}
+
+function classBlockHtml(c, standings) {
+  const cc = classColor(c);
+  const top = standings.slice(0, 3);
+
   const rows = standings.map((s, i) => {
     const medal = i === 0 ? "#f59e0b" : i === 1 ? "#94a3b8" : i === 2 ? "#b45309" : null;
     const pos = medal
-      ? '<span class="podium" style="background:' + medal + '">' + (i + 1) + "</span>"
-      : '<span class="muted num" style="font-weight:700;width:26px;display:inline-block">' + (i + 1) + "</span>";
-    return `<tr>
-      <td>${pos}</td>
-      <td><span class="rider-color" style="background:${esc(s.rider.color || "#94a3b8")}"></span><span class="rider-num">${esc(s.rider.number)}</span><strong>${esc(s.rider.name)}</strong>${s.rider.klass ? `<span class="class-tag" style="margin-left:6px;background:${classColor(s.rider.klass)};color:${contrastText(classColor(s.rider.klass))}">${esc(s.rider.klass)}</span>` : ""}</td>
-      <td class="right"><span class="points-badge">${s.points} pts</span></td>
+      ? `<span class="pos-medal" style="background:${medal}">${i + 1}</span>`
+      : `<span class="pos-num">${i + 1}</span>`;
+    const avatar = s.rider.photo
+      ? `<span class="lb-avatar"><img src="${esc(s.rider.photo)}" alt="" /></span>`
+      : `<span class="lb-plate" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</span>`;
+    return `<tr class="${i === 0 ? "row-leader" : ""}">
+      <td class="center">${pos}</td>
+      <td>${avatar}<span class="lb-rider"><span class="lb-name">${esc(s.rider.name)}</span><span class="lb-meta">#${esc(s.rider.number)} · ${esc(s.rider.team || "—")}</span></span></td>
+      <td class="right"><span class="lb-pts">${s.points}</span></td>
       <td class="center num">${s.wins}</td>
       <td class="center num">${s.podiums}</td>
-      <td class="center num">${s.races}</td>
       <td class="right mono">${fmt(s.bestLap)}</td>
     </tr>`;
   }).join("");
 
-  $("#leaderboardPage").innerHTML = `
-    <div class="standings-hero">
-      <div class="card stat-card"><div class="label">Riders</div><div class="value">${state.riders.filter(r => r.active).length}</div></div>
-      <div class="card stat-card"><div class="label">Races finished</div><div class="value">${finished}</div></div>
-      <div class="card stat-card"><div class="label">Events</div><div class="value">${state.events.length}</div></div>
-      <div class="card stat-card"><div class="label">Points leader</div><div class="value">${leader ? esc(leader.rider.name) + " <small>" + leader.points + " pts</small>" : "—"}</div></div>
-    </div>
-    <div class="card">
-      <div class="card-head">
-        <div><h2>${lbClass === "All" ? "Overall standings" : esc(lbClass) + " standings"}</h2><p>${esc(state.settings.leagueName)} championship</p></div>
-        <button class="btn btn-sm" data-action="lb-export">Export CSV</button>
+  const podium = top.length ? `
+    <div class="lb-podium">
+      ${podiumSlot(top[1], 2)}
+      ${podiumSlot(top[0], 1)}
+      ${podiumSlot(top[2], 3)}
+    </div>` : "";
+
+  return `
+    <div class="class-block">
+      <div class="class-block-head">
+        <span class="class-block-badge" style="background:${cc};color:${contrastText(cc)}">${esc(c)}</span>
+        <div class="class-block-title">
+          <h2>${esc(c)} <span class="muted">Championship</span></h2>
+          <p>${standings.length} rider${standings.length === 1 ? "" : "s"} · leader ${esc(standings[0].rider.name)}</p>
+        </div>
       </div>
-      <div class="card-body">
-        <div class="chips" style="margin-top:0">${chips}</div>
-        ${standings.length ? `
-        <div class="table-wrap"><table class="grid">
-          <thead><tr><th>Pos</th><th>Rider</th><th class="right">Points</th><th class="center">Wins</th><th class="center">Podiums</th><th class="center">Races</th><th class="right">Best lap</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table></div>` : `<div class="empty"><div class="big">🏁</div><p>No results yet.</p><p>Finish a race to build the leaderboard.</p></div>`}
-      </div>
+      ${podium}
+      <div class="table-wrap"><table class="grid lb-table">
+        <thead><tr><th class="center">Pos</th><th>Rider</th><th class="right">Pts</th><th class="center">W</th><th class="center">Podiums</th><th class="right">Best lap</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
     </div>`;
+}
+
+function podiumSlot(s, place) {
+  if (!s) return `<div class="lb-podium-card place-${place} empty"></div>`;
+  const medal = place === 1 ? "#f59e0b" : place === 2 ? "#94a3b8" : "#b45309";
+  const avatar = s.rider.photo
+    ? `<div class="lb-podium-avatar"><img src="${esc(s.rider.photo)}" alt="" /></div>`
+    : `<div class="lb-podium-avatar" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</div>`;
+  return `<div class="lb-podium-card place-${place}">
+    <div class="lb-podium-top" style="background:${medal}"></div>
+    ${avatar}
+    <div class="lb-podium-name">${esc(s.rider.name)}</div>
+    <div class="lb-podium-meta">#${esc(s.rider.number)}</div>
+    <div class="lb-podium-pts">${s.points} pts</div>
+  </div>`;
 }
 
 function exportLeaderboard() {
