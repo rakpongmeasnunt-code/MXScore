@@ -1,4 +1,4 @@
-# MX Lap Recorder
+# MXScore
 
 An offline-first lap recorder and league leaderboard for motocross events. It runs entirely in the browser — no install or build step — so you can time motos live at the gate and watch the championship standings update instantly.
 
@@ -6,8 +6,8 @@ An offline-first lap recorder and league leaderboard for motocross events. It ru
 
 Double-click one of these files in this folder:
 
-- **`Open MX Lap Recorder.bat`** — opens the app in your default browser.
-- **`Open MX Lap Recorder (App Mode).bat`** — opens a clean app window in Microsoft Edge (no tabs or address bar). Falls back to your default browser.
+- **`Open MXScore.bat`** — opens the app in your default browser.
+- **`Open MXScore (App Mode).bat`** — opens a clean app window in Microsoft Edge (no tabs or address bar). Falls back to your default browser.
 
 You can also open `index.html` directly.
 
@@ -65,7 +65,7 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 #### One-time setup
 1. Create a free project at [supabase.com](https://supabase.com), open **SQL Editor**, and run the whole contents of `supabase-setup.sql`.
 2. In **Project Settings → API**, copy the **Project URL** and the **anon (public) key**.
-3. In MX Lap Recorder, open **Settings → Shared league**, paste the URL and anon key, and choose:
+3. In MXScore, open **Settings → Shared league**, paste the URL and anon key, and choose:
    - a **League code** (a short slug like `spring-series`), and
    - a **Sync key** (a secret phrase you make up — it protects the league).
 4. Tap **Connect**. The first device creates the league; any later device with the same code + key downloads it and stays in sync.
@@ -103,8 +103,8 @@ Everything is stored in the browser's `localStorage` under `mxlap.v1`.
 | `styles.css` | Theme, layout and responsive styles |
 | `app.js` | Application logic, local data, timing and cloud sync |
 | `supabase-setup.sql` | Database schema and functions to run once in Supabase |
-| `Open MX Lap Recorder.bat` | Launch in the default browser |
-| `Open MX Lap Recorder (App Mode).bat` | Launch in a dedicated Edge app window |
+| `Open MXScore.bat` | Launch in the default browser |
+| `Open MXScore (App Mode).bat` | Launch in a dedicated Edge app window |
 
 ## Troubleshooting
 

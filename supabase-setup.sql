@@ -1,5 +1,5 @@
 -- ============================================================
--- MX Lap Recorder — shared league database
+-- MXScore — shared league database
 -- Run this once in Supabase: SQL Editor → New query → Run
 --
 -- Design:

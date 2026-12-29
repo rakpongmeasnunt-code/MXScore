@@ -1,5 +1,5 @@
 /* ==========================================================================
-   MX Lap Recorder — application logic
+   MXScore — application logic
    Offline-first motocross lap recorder + league leaderboard.
    ========================================================================== */
 
@@ -335,7 +335,7 @@ function loginKey(key) {
 function enterApp() {
   $("#loginScreen").hidden = true;
   $("#app").hidden = false;
-  $("#loginStoreName").textContent = state.settings.leagueName || "MX Lap Recorder";
+  $("#loginStoreName").textContent = state.settings.leagueName || "MXScore";
   $("#loginStoreBadge").textContent = (state.settings.leagueName || "M").charAt(0).toUpperCase();
   showView("leaderboard");
 }
@@ -1493,7 +1493,7 @@ function importBackup(file) {
       showView("leaderboard");
       toast("Backup restored.", "ok");
     } catch (e) {
-      toast("That file is not a valid MX Lap backup.", "error");
+      toast("That file is not a valid MXScore backup.", "error");
     }
   };
   reader.readAsText(file);
@@ -1993,7 +1993,7 @@ if (state.settings.requirePin) {
   $("#loginScreen").hidden = false;
   $("#app").hidden = true;
   $("#demoHint").hidden = false;
-  $("#loginStoreName").textContent = state.settings.leagueName || "MX Lap Recorder";
+  $("#loginStoreName").textContent = state.settings.leagueName || "MXScore";
   $("#loginStoreBadge").textContent = (state.settings.leagueName || "M").charAt(0).toUpperCase();
 } else {
   $("#demoHint").hidden = true;
