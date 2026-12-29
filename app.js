@@ -145,37 +145,11 @@ const CLOUD_CONFIG = {
 };
 
 function seedState() {
-  const riders = [
-    { id: "r1", number: "22", name: "Jake Torres", klass: "250cc", team: "Torres Racing", bike: "KTM", color: "#f97316", active: true },
-    { id: "r2", number: "7", name: "Milo Reyes", klass: "250cc", team: "Reyes MX", bike: "Yamaha", color: "#6366f1", active: true },
-    { id: "r3", number: "14", name: "Cruz Delgado", klass: "250cc", team: "Delgado Bros", bike: "Husqvarna", color: "#22c55e", active: true },
-    { id: "r4", number: "3", name: "Aiden Cole", klass: "450cc", team: "Cole Powersports", bike: "Honda", color: "#e11d48", active: true },
-    { id: "r5", number: "9", name: "Dante Silva", klass: "450cc", team: "Silva MX", bike: "Kawasaki", color: "#06b6d4", active: true },
-    { id: "r6", number: "51", name: "Eli Brooks", klass: "250cc", team: "Brooks Racing", bike: "Suzuki", color: "#a855f7", active: true },
-  ];
-  const race1 = {
-    id: "ra1", name: "250cc Moto 1", className: "250cc", lapsTarget: 5, moto: 1,
-    status: "finished", startedAt: null, finishedAt: null,
-    entries: ["r1", "r2", "r3", "r6"],
-    laps: {
-      r1: [105200, 104100, 103800, 104500, 103900],
-      r2: [106100, 105400, 105900, 106300, 106000],
-      r6: [107200, 106800, 107500, 106900, 107100],
-      r3: [108400, 107900, 108600, 108100, 108900],
-    },
-    order: ["r1", "r2", "r6", "r3"],
-    overrides: {},
-  };
-  const race2 = {
-    id: "ra2", name: "450cc Moto 1", className: "450cc", lapsTarget: 5, moto: 1,
-    status: "upcoming", startedAt: null, finishedAt: null,
-    entries: ["r4", "r5"], laps: {}, order: null, overrides: {},
-  };
   return {
     settings: {
       leagueName: "Spring Series",
       motoPoints: [MOTO1_POINTS.slice(), MOTO2_POINTS.slice()],
-      classes: ["50cc", "65cc", "85cc", "125cc", "250cc", "450cc", "Open"],
+      classes: ["Pro 250", "Semi Pro", "Pro 450", "Open"],
       classColors: {},
       defaultLaps: 5,
       pin: "1234",
@@ -183,10 +157,8 @@ function seedState() {
       theme: "light",
       cloud: Object.assign({}, CLOUD_CONFIG),
     },
-    riders: riders,
-    events: [
-      { id: "ev1", name: "Round 1", date: todayStr(), races: [race1, race2] },
-    ],
+    riders: [],
+    events: [],
   };
 }
 
@@ -1431,7 +1403,7 @@ function renderSettings() {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" data-action="export">Export backup</button>
           <button class="btn" data-action="import-trigger">Import backup</button>
-          <button class="btn btn-danger" data-action="reset">Reset to demo</button>
+          <button class="btn btn-danger" data-action="reset">Clear all data</button>
         </div>
       </div>
     </div>
@@ -1567,7 +1539,7 @@ function importBackup(file) {
 }
 
 function resetDemo() {
-  if (!confirm("Reset everything to the demo data? This cannot be undone.")) return;
+  if (!confirm("Clear all riders, events and results? This cannot be undone.")) return;
   const cloud = state.settings.cloud; // keep this device's connection
   state = seedState();
   state.settings.cloud = cloud;
@@ -1575,7 +1547,7 @@ function resetDemo() {
   applyTheme();
   showView("leaderboard");
   replaceCloud();
-  toast("Reset to demo data.");
+  toast("All data cleared.");
 }
 
 /* ------------------------------ cloud sync ------------------------------ */
@@ -1846,44 +1818,15 @@ function renderDisplayRace() {
 
 function renderDisplayStandings() {
   $("#displayTitle").textContent = "Championship standings";
-  const standings = computeStandings("All");
-
+  const classes = availableClasses();
   const finished = allRaces().filter(r => r.status === "finished").length;
   const active = state.riders.filter(r => r.active).length;
-  const leader = standings[0];
+  const overall = computeStandings("All");
+  const leader = overall[0];
 
-  const medal = ["#f59e0b", "#94a3b8", "#b45309"];
-
-  const podiumCard = (s, place) => {
-    if (!s) return '<div class="podium-card place-' + place + ' empty"><span class="muted">—</span></div>';
-    const cc = s.rider.color || "#64748b";
-    const avatar = s.rider.photo
-      ? `<div class="podium-avatar"><img src="${esc(s.rider.photo)}" alt="" /></div>`
-      : `<div class="podium-avatar" style="background:${esc(cc)};color:${contrastText(cc)}">${esc(s.rider.number)}</div>`;
-    return `
-      <div class="podium-card place-${place}">
-        <div class="podium-bar" style="background:${medal[place - 1]}"></div>
-        ${avatar}
-        <div class="podium-name">${esc(s.rider.name)}</div>
-        <div class="podium-meta">#${esc(s.rider.number)} · ${esc(s.rider.klass || "")}</div>
-        <div class="podium-points">${s.points}<small> pts</small></div>
-      </div>`;
-  };
-
-  const trs = standings.slice(0, 30).map((s, i) => {
-    const posColor = i === 0 ? "#f59e0b" : i === 1 ? "#94a3b8" : i === 2 ? "#b45309" : "#64748b";
-    const avatar = s.rider.photo
-      ? `<span class="dash-avatar"><img src="${esc(s.rider.photo)}" alt="" /></span>`
-      : `<span class="dash-avatar" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</span>`;
-    return `<tr>
-      <td class="pos" style="color:${posColor}">${i + 1}</td>
-      <td>${avatar}</td>
-      <td><div class="dash-name">${esc(s.rider.name)}</div><div class="dash-sub">#${esc(s.rider.number)} · ${esc(s.rider.klass || "")}</div></td>
-      <td class="right" style="color:var(--brand-2);font-weight:800;font-size:20px">${s.points}</td>
-      <td class="right mono muted">${s.wins}</td>
-      <td class="right mono muted">${s.podiums}</td>
-      <td class="right mono muted">${fmt(s.bestLap)}</td>
-    </tr>`;
+  const blocks = classes.map(c => {
+    const s = computeStandings(c);
+    return s.length ? displayClassBlock(c, s) : "";
   }).join("");
 
   $("#displayBody").innerHTML = `
@@ -1892,15 +1835,60 @@ function renderDisplayStandings() {
       <div class="dash-stat"><div class="dash-stat-v">${finished}</div><div class="dash-stat-l">Races finished</div></div>
       <div class="dash-stat"><div class="dash-stat-v">${leader ? leader.points : 0}</div><div class="dash-stat-l">${leader ? esc(leader.rider.name) : "Points leader"}</div></div>
     </div>
-    <div class="podium">
-      ${podiumCard(standings[1], 2)}
-      ${podiumCard(standings[0], 1)}
-      ${podiumCard(standings[2], 3)}
-    </div>
-    <div class="table-wrap"><table class="display-table">
-      <thead><tr><th>Pos</th><th></th><th>Rider</th><th class="right">Points</th><th class="right">Wins</th><th class="right">Podiums</th><th class="right">Best</th></tr></thead>
-      <tbody>${trs || '<tr><td colspan="7" class="muted">No results yet.</td></tr>'}</tbody>
-    </table></div>`;
+    ${blocks || '<p style="color:#64748b;font-size:20px">No results yet.</p>'}`;
+}
+
+function displayClassBlock(c, standings) {
+  const cc = classColor(c);
+  const top = standings.slice(0, 3);
+  const medal = ["#f59e0b", "#94a3b8", "#b45309"];
+
+  const podiumCard = (s, place) => {
+    if (!s) return '<div class="podium-card place-' + place + ' empty"><span class="muted">—</span></div>';
+    const avatar = s.rider.photo
+      ? `<div class="podium-avatar"><img src="${esc(s.rider.photo)}" alt="" /></div>`
+      : `<div class="podium-avatar" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</div>`;
+    return `<div class="podium-card place-${place}">
+      <div class="podium-bar" style="background:${medal[place - 1]}"></div>
+      ${avatar}
+      <div class="podium-name">${esc(s.rider.name)}</div>
+      <div class="podium-meta">#${esc(s.rider.number)}</div>
+      <div class="podium-points">${s.points}<small> pts</small></div>
+    </div>`;
+  };
+
+  const trs = standings.map((s, i) => {
+    const posColor = i === 0 ? "#f59e0b" : i === 1 ? "#94a3b8" : i === 2 ? "#b45309" : "#64748b";
+    const avatar = s.rider.photo
+      ? `<span class="dash-avatar"><img src="${esc(s.rider.photo)}" alt="" /></span>`
+      : `<span class="dash-avatar" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</span>`;
+    return `<tr>
+      <td class="pos" style="color:${posColor}">${i + 1}</td>
+      <td>${avatar}</td>
+      <td><div class="dash-name">${esc(s.rider.name)}</div><div class="dash-sub">#${esc(s.rider.number)}</div></td>
+      <td class="right" style="color:var(--brand-2);font-weight:800;font-size:20px">${s.points}</td>
+      <td class="right mono muted">${s.wins}</td>
+      <td class="right mono muted">${fmt(s.bestLap)}</td>
+    </tr>`;
+  }).join("");
+
+  return `
+    <div class="display-class-block">
+      <div class="display-class-head">
+        <span class="display-class-badge" style="background:${cc};color:${contrastText(cc)}">${esc(c)}</span>
+        <span class="display-class-title">${esc(c)} Championship</span>
+        <span class="display-class-meta">${standings.length} rider${standings.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="podium">
+        ${podiumCard(top[1], 2)}
+        ${podiumCard(top[0], 1)}
+        ${podiumCard(top[2], 3)}
+      </div>
+      <table class="display-table">
+        <thead><tr><th>Pos</th><th></th><th>Rider</th><th class="right">Points</th><th class="right">Wins</th><th class="right">Best</th></tr></thead>
+        <tbody>${trs}</tbody>
+      </table>
+    </div>`;
 }
 
 /* ------------------------------ topbar clock ------------------------------ */

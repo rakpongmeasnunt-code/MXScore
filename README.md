@@ -71,7 +71,7 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 ### Settings
 - League name, rider classes, default laps and theme (light / dark).
 - Edit the **Moto 1** and **Moto 2** points tables — add or remove finishing positions.
-- **Export / Import / Reset** now work on the shared league: importing a backup or resetting to demo replaces the cloud data (and every device updates), not just this browser.
+- **Export / Import / Reset** now work on the shared league: importing a backup or clearing all data replaces the cloud data (and every device updates), not just this browser.
 
 ## Points & ranking rules
 
