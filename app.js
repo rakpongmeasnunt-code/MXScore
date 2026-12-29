@@ -134,6 +134,14 @@ function closeModal() {
 const MOTO1_POINTS = [20, 17, 15, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const MOTO2_POINTS = [25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 
+// Shared league (Supabase). The anon key is publishable and safe to include.
+const CLOUD_CONFIG = {
+  url: "https://ekpggtabffphfsxnbyak.supabase.co",
+  anonKey: "sb_publishable_9LjSdKB_mmjced4GhO7aJA_uQTC_xvY",
+  leagueCode: "mxscore",
+  syncKey: "mxscore2026",
+};
+
 function seedState() {
   const riders = [
     { id: "r1", number: "22", name: "Jake Torres", klass: "250cc", team: "Torres Racing", bike: "KTM", color: "#f97316", active: true },
@@ -171,7 +179,7 @@ function seedState() {
       pin: "1234",
       requirePin: true,
       theme: "light",
-      cloud: { url: "", anonKey: "", leagueCode: "", syncKey: "" },
+      cloud: Object.assign({}, CLOUD_CONFIG),
     },
     riders: riders,
     events: [
@@ -195,7 +203,7 @@ function ensureState(s) {
   s.settings.requirePin = s.settings.requirePin !== false;
   s.settings.theme = s.settings.theme || "light";
   s.settings.leagueName = s.settings.leagueName || "Motocross League";
-  s.settings.cloud = s.settings.cloud || { url: "", anonKey: "", leagueCode: "", syncKey: "" };
+  s.settings.cloud = (s.settings.cloud && s.settings.cloud.url) ? s.settings.cloud : Object.assign({}, CLOUD_CONFIG);
   s.settings.classColors = s.settings.classColors || {};
   s.riders = Array.isArray(s.riders) ? s.riders : [];
   s.events = Array.isArray(s.events) ? s.events : [];
