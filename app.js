@@ -202,6 +202,24 @@ function persistLocal() {
   catch (e) { toast("Could not save — storage may be full or blocked.", "error"); }
 }
 
+// What leaves this device. lap_get is public, so secrets must never be uploaded.
+function sharedState() {
+  const settings = Object.assign({}, state.settings);
+  delete settings.cloud;
+  delete settings.pin;
+  delete settings.requirePin;
+  delete settings.theme;
+  return Object.assign({}, state, { settings: settings });
+}
+
+// Take league data from the cloud but keep this device's own connection and sign-in.
+function adoptRemote(remote) {
+  const own = state.settings;
+  const next = ensureState(remote);
+  ["cloud", "pin", "requirePin", "theme"].forEach(k => { next.settings[k] = own[k]; });
+  return next;
+}
+
 function save() {
   persistLocal();
   queuePush();
@@ -1387,7 +1405,7 @@ function renderSettings() {
         <div class="field"><label>Supabase anon (publishable) key</label><input class="input" id="cloudAnon" value="${esc(c.anonKey)}" placeholder="eyJhbGci…" autocomplete="off" /></div>
         <div class="field-row">
           <div class="field"><label>League code</label><input class="input" id="cloudLeague" value="${esc(c.leagueCode)}" placeholder="spring-series" autocomplete="off" /></div>
-          <div class="field"><label>Sync key <span class="muted">(blank = read-only)</span></label><input class="input" id="cloudKey" value="${esc(c.syncKey)}" placeholder="leave blank to view only" autocomplete="off" /></div>
+          <div class="field"><label>Sync key <span class="muted">(blank = read-only)</span></label><input class="input" id="cloudKey" type="password" value="${esc(c.syncKey)}" placeholder="leave blank to view only" autocomplete="off" /></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" data-action="cloud-connect">${cloudWritable() ? "Reconnect" : "Connect"}</button>
@@ -1508,7 +1526,7 @@ function toggleTheme() {
 /* ------------------------------ export / import / reset ------------------------------ */
 
 function exportBackup() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(sharedState(), null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "mx-lap-backup-" + todayStr() + ".json";
@@ -1523,9 +1541,7 @@ function importBackup(file) {
     try {
       const data = JSON.parse(reader.result);
       if (!data || !Array.isArray(data.riders) || !data.settings) throw new Error("bad");
-      const cloud = state.settings.cloud; // keep this device's connection
-      state = ensureState(data);
-      state.settings.cloud = cloud;
+      state = adoptRemote(data); // keep this device's connection and sign-in
       persistLocal();
       applyTheme();
       showView("leaderboard");
@@ -1615,12 +1631,12 @@ async function pushNow() {
   const c = state.settings.cloud;
   setSyncStatus("syncing");
   try {
-    const res = await rpc("lap_push", { p_id: c.leagueCode, p_key: c.syncKey, p_base_version: localVersion, p_state: state });
+    const res = await rpc("lap_push", { p_id: c.leagueCode, p_key: c.syncKey, p_base_version: localVersion, p_state: sharedState() });
     if (res.ok) {
       localVersion = res.version; persistVersion();
       setSyncStatus("synced");
     } else if (res.conflict) {
-      state = ensureState(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
+      state = adoptRemote(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
       setSyncStatus("synced");
       toast("Synced — merged with server.");
     }
@@ -1636,7 +1652,7 @@ async function pullNow() {
     const res = await rpc("lap_get", { p_id: c.leagueCode });
     if (!res.exists) {
       if (cloudWritable()) {
-        const b = await rpc("lap_bootstrap", { p_id: c.leagueCode, p_key: c.syncKey, p_name: state.settings.leagueName, p_state: state });
+        const b = await rpc("lap_bootstrap", { p_id: c.leagueCode, p_key: c.syncKey, p_name: state.settings.leagueName, p_state: sharedState() });
         localVersion = b.version; persistVersion();
         setSyncStatus("synced");
       } else {
@@ -1645,7 +1661,7 @@ async function pullNow() {
       return;
     }
     if (res.version > localVersion) {
-      state = ensureState(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
+      state = adoptRemote(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
     }
     setSyncStatus(cloudWritable() ? "synced" : "readonly");
   } catch (e) {
@@ -1696,11 +1712,11 @@ async function connectCloud() {
   try {
     const res = await rpc("lap_get", { p_id: leagueCode });
     if (res.exists) {
-      state = ensureState(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
+      state = adoptRemote(res.state); localVersion = res.version; persistLocal(); persistVersion(); applyTheme(); refreshAfterSync();
       toast(syncKey ? "Connected — league downloaded." : "Connected — read-only view.", "ok");
       setSyncStatus(syncKey ? "synced" : "readonly");
     } else if (syncKey) {
-      const b = await rpc("lap_bootstrap", { p_id: leagueCode, p_key: syncKey, p_name: state.settings.leagueName, p_state: state });
+      const b = await rpc("lap_bootstrap", { p_id: leagueCode, p_key: syncKey, p_name: state.settings.leagueName, p_state: sharedState() });
       localVersion = b.version; persistVersion();
       toast("Connected — league created.", "ok");
       setSyncStatus("synced");
@@ -1733,7 +1749,7 @@ async function replaceCloud() {
   if (!cloudWritable()) return;
   const c = state.settings.cloud;
   try {
-    const res = await rpc("lap_replace", { p_id: c.leagueCode, p_key: c.syncKey, p_state: state });
+    const res = await rpc("lap_replace", { p_id: c.leagueCode, p_key: c.syncKey, p_state: sharedState() });
     if (res.ok) { localVersion = res.version; persistVersion(); }
   } catch (e) { /* keep local; a normal push will retry on next save */ }
 }
@@ -1926,7 +1942,7 @@ if (cloudConfigured()) {
 if (state.settings.requirePin) {
   $("#loginScreen").hidden = false;
   $("#app").hidden = true;
-  $("#demoHint").hidden = false;
+  $("#demoHint").hidden = state.settings.pin !== "1234";
   $("#loginStoreName").textContent = state.settings.leagueName || "MXScore";
   $("#loginStoreBadge").textContent = (state.settings.leagueName || "M").charAt(0).toUpperCase();
 } else {
