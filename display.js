@@ -8,6 +8,16 @@
 
 const $ = (id) => document.getElementById(id);
 
+// Only touch the DOM when rendered markup actually changes. The display refreshes
+// every 1.5 s; skipping identical writes keeps taps from being interrupted on phones.
+function setHtmlIfChanged(el, html) {
+  if (!el) return false;
+  if (el.__mxHtml === html) return false;
+  el.__mxHtml = html;
+  el.innerHTML = html;
+  return true;
+}
+
 const LS_KEY = "mxscore.v1";
 const VERSION_KEY = "mxscore.version";
 
@@ -455,9 +465,9 @@ function updateHeader() {
   const s = state.settings || {};
   const name = String(s.leagueName || "Motocross League").trim() || "Motocross League";
   const titleHtml = leagueTitleHtml(name);
-  $("leagueTitle").innerHTML = titleHtml;
-  $("mobileLeagueTitle").innerHTML = titleHtml;
-  document.title = `${name} — Live Leaderboard`;
+  setHtmlIfChanged($("leagueTitle"), titleHtml);
+  setHtmlIfChanged($("mobileLeagueTitle"), titleHtml);
+  if (document.title !== `${name} — Live Leaderboard`) document.title = `${name} — Live Leaderboard`;
 
   const races = allRaces();
   const liveRace = races.find(r => r.status === "live");
@@ -489,17 +499,19 @@ function updateHeader() {
     info = `${activeRiders} Rider${activeRiders === 1 ? "" : "s"} • ${classes.length} Class${classes.length === 1 ? "" : "es"}`;
   }
   $("headerRaceInfo").textContent = info;
+  if ($("headerRaceInfoMobile")) $("headerRaceInfoMobile").textContent = info;
   $("headerRiders").textContent = `${activeRiders} ACTIVE`;
 
-  $("mobileLiveLine").innerHTML = liveRace
+  setHtmlIfChanged($("mobileLiveLine"), liveRace
     ? `<span class="font-bold text-white">Round ${evIdx + 1} Live</span> • ${esc(ev ? ev.name : liveRace.name)}`
     : (ev
       ? `<span class="font-bold text-white">${esc(ev.name)}</span> • ${esc(prettyDate(ev.date) || "Season " + new Date().getFullYear())}`
-      : `<span class="font-bold text-white">No events yet</span>`);
+      : `<span class="font-bold text-white">No events yet</span>`));
 
   const year = new Date().getFullYear();
-  $("footerCopy").innerHTML = `© ${year} <span class="text-white">${esc(name.toUpperCase())}</span> • Official Live Timing`;
-  $("footerNote").textContent = "Live timing data • Updated automatically";
+  setHtmlIfChanged($("footerCopy"), `© ${year} <span class="text-white">${esc(name.toUpperCase())}</span> • Official Live Timing`);
+  const note = "Live timing data • Updated automatically";
+  if ($("footerNote").textContent !== note) $("footerNote").textContent = note;
 }
 
 function tickClock() {
@@ -514,6 +526,8 @@ function tickClock() {
   }
   const el = $("raceClock");
   if (el) el.textContent = txt;
+  const mobileEl = $("mobileRaceClock");
+  if (mobileEl) mobileEl.textContent = txt;
   tickTrackClock();
 }
 
@@ -533,16 +547,28 @@ function switchView(viewId) {
       : 'nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/80';
   });
 
-  // Update Mobile Nav active states
+  // Update Mobile drawer active states
   document.querySelectorAll(".nav-btn-mobile").forEach(btn => {
     const active = btn.dataset.nav === viewId;
     btn.className = active
-      ? 'nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer bg-mxBlue text-white shadow-md shadow-mxBlue/30'
-      : 'nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800';
+      ? 'nav-btn-mobile w-full flex items-center gap-3 px-4 min-h-[52px] rounded-xl text-[13px] font-extrabold uppercase tracking-wider transition-all cursor-pointer bg-mxBlue text-white shadow-md shadow-mxBlue/30'
+      : 'nav-btn-mobile w-full flex items-center gap-3 px-4 min-h-[52px] rounded-xl text-[13px] font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800 border border-mxBorder';
   });
 
+  // Update phone bottom tab bar active states
+  document.querySelectorAll(".mobile-tab").forEach(btn => {
+    const active = btn.dataset.nav === viewId;
+    btn.classList.toggle("is-active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+
+  const overlay = $("mobileMenuOverlay");
+  if (overlay && !overlay.classList.contains("hidden")) toggleMobileMenu(false);
+
   renderCurrentView();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  const onPhone = !!(window.matchMedia && window.matchMedia("(max-width: 1023px)").matches);
+  window.scrollTo({ top: 0, behavior: onPhone ? "auto" : "smooth" });
 }
 
 function toggleMobileMenu(forceState) {
@@ -569,32 +595,34 @@ function ensureClasses() {
   updateTabStyles();
 }
 
+function classTabClass(active) {
+  const base = "tab-btn snap-start-item min-h-[44px] px-4 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer";
+  return active
+    ? base + " bg-mxBlue text-white shadow-lg shadow-mxBlue/25"
+    : base + " bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 border border-mxBorder";
+}
+
 function renderClassTabs(classes) {
   const wrap = $("classTabs");
   if (!wrap) return;
-  wrap.innerHTML = classes.map(cls => {
+  setHtmlIfChanged(wrap, classes.map(cls => {
     const active = cls === currentClass;
-    const clsName = active
-      ? 'tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer bg-mxBlue text-white shadow-lg shadow-mxBlue/30'
-      : 'tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 border border-mxBorder';
-    return `<button type="button" data-class="${esc(cls)}" onclick="selectClass(this.dataset.class)" class="${clsName}">${classChip(cls)}</button>`;
-  }).join("");
+    return `<button type="button" role="tab" aria-selected="${active}" data-class="${esc(cls)}" onclick="selectClass(this.dataset.class)" class="${classTabClass(active)}">${classChip(cls)}</button>`;
+  }).join(""));
 }
 
 function updateTabStyles() {
   document.querySelectorAll(".tab-btn").forEach(btn => {
     const isActive = btn.dataset.class === currentClass;
-    if (isActive) {
-      btn.className = 'tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer bg-mxBlue text-white shadow-lg shadow-mxBlue/30';
-    } else {
-      btn.className = 'tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 border border-mxBorder';
-    }
+    const next = classTabClass(isActive);
+    if (btn.className !== next) btn.className = next;
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
   const label = $("podiumClassLabel");
   if (label) {
-    label.innerHTML = currentClass
+    setHtmlIfChanged(label, currentClass
       ? `<span class="inline-block w-2 h-2 rounded-sm mr-1.5 align-middle" style="background:${safeColor(classColor(currentClass))}"></span>${esc(currentClass)} Class`
-      : "No Class";
+      : "No Class");
   }
 }
 
@@ -649,15 +677,84 @@ function renderPodium() {
   const riders = classStandings(currentClass).slice(0, 5);
 
   if (!riders.length) {
-    container.innerHTML = `
-      <div class="p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
+    setHtmlIfChanged(container, `
+      <div class="p-8 sm:p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
         <p class="font-display font-black italic text-2xl uppercase text-white">No podium yet</p>
         <p class="text-slate-400 text-xs mt-1">Finish a race to crown the top five riders.</p>
-      </div>`;
+      </div>`);
     return;
   }
 
-  // Top 3: reorder visually on desktop [P2, P1, P3] and keep the large showcase cards.
+  // ---- Phone layout: 1st place hero card + compact 2-column grid for 2nd–5th ----
+  const p1 = riders[0];
+  const rest = riders.slice(1, 5);
+
+  const heroHtml = `
+    <button type="button" onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(p1.rider.id)}" class="relative w-full text-left rounded-2xl p-4 transition-all duration-200 active:scale-[0.985] cursor-pointer overflow-hidden border-2 border-mxBlue shadow-xl shadow-mxBlue/25 bg-gradient-to-b from-mxBlue/25 via-mxCard to-mxBlack">
+      <span class="pointer-events-none select-none absolute -right-2 -bottom-4 font-display font-black italic text-[96px] leading-none opacity-[0.08] text-white">${esc(p1.number)}</span>
+      <div class="relative z-10 flex items-start justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <span class="inline-flex items-center px-2.5 py-1 rounded slant-badge text-[11px] font-black uppercase tracking-widest bg-mxBlue text-white shadow-md shadow-mxBlue/40">${placeLabel(p1.pos)}</span>
+          <div class="mt-3 flex items-center gap-3 min-w-0">
+            ${podiumAvatar(p1.rider, "w-14 h-14", "border-mxBlue/80", "text-lg")}
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-display font-black italic text-2xl leading-none text-mxBlue-bright shrink-0">#${esc(p1.number)}</span>
+                <h3 class="font-display font-black italic text-xl text-white leading-tight truncate">${esc(p1.name)}</h3>
+              </div>
+              <p class="text-[11px] font-semibold text-slate-300 mt-1 truncate">${esc(p1.bike || "—")}${p1.team ? ` • ${esc(p1.team)}` : ""}</p>
+            </div>
+          </div>
+        </div>
+        <div class="text-right shrink-0">
+          <span class="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Total Pts</span>
+          <span class="font-display font-black text-5xl leading-none text-white tabular">${p1.totalPoints}</span>
+          <span class="inline-flex items-center gap-1 mt-2 px-2 py-1 rounded-md bg-mxBlack/70 border border-mxBlue/40 text-[10px] font-extrabold tracking-wider text-mxBlue-bright tabular">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>${esc(p1.bestLap)}
+          </span>
+        </div>
+      </div>
+    </button>`;
+
+  const compactStyles = {
+    2: { border: "border-slate-500/60 bg-gradient-to-b from-slate-800/60 via-mxCard to-mxBlack", badge: "bg-white text-mxBlack", frame: "border-slate-300/50", num: "text-slate-200" },
+    3: { border: "border-mxRed/60 bg-gradient-to-b from-mxRed/15 via-mxCard to-mxBlack", badge: "bg-mxRed text-white", frame: "border-mxRed/60", num: "text-mxRed-bright" },
+    4: { border: "border-slate-600/70 bg-gradient-to-b from-slate-700/40 via-mxCard to-mxBlack", badge: "bg-slate-700 text-slate-100 border border-slate-500/50", frame: "border-slate-500/70", num: "text-slate-200" },
+    5: { border: "border-slate-700/80 bg-gradient-to-b from-slate-800/35 via-mxCard to-mxBlack", badge: "bg-slate-800 text-slate-300 border border-slate-600/60", frame: "border-slate-600/70", num: "text-slate-300" },
+  };
+  const compactCards = rest.map((rider) => {
+    const st = compactStyles[rider.pos] || compactStyles[5];
+    const avatarSize = rider.pos <= 3 ? "w-11 h-11" : "w-10 h-10";
+    const avatarText = rider.pos <= 3 ? "text-sm" : "text-xs";
+    return `
+      <button type="button" onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="relative w-full text-left rounded-2xl p-3 transition-all duration-200 active:scale-[0.97] cursor-pointer overflow-hidden ${st.border}">
+        <span class="pointer-events-none select-none absolute -right-1.5 -bottom-3 font-display font-black italic text-[64px] leading-none opacity-[0.07] text-white">${esc(rider.number)}</span>
+        <div class="relative z-10">
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center px-2 py-1 rounded slant-badge text-[9px] font-black uppercase tracking-widest ${st.badge}">${placeLabel(rider.pos)}</span>
+            <span class="text-right leading-none whitespace-nowrap">
+              <span class="font-display font-black text-3xl text-white tabular">${rider.totalPoints}</span><span class="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 ml-0.5">pts</span>
+            </span>
+          </div>
+          <div class="mt-2.5 flex items-center gap-2.5 min-w-0">
+            ${podiumAvatar(rider.rider, avatarSize, st.frame, avatarText)}
+            <div class="min-w-0 flex-1">
+              <h3 class="font-display font-black italic text-lg text-white leading-tight truncate">${esc(rider.name)}</h3>
+              <p class="text-[10px] font-semibold text-slate-300 mt-0.5 truncate"><span class="${st.num} font-black tabular">#${esc(rider.number)}</span> • ${esc(rider.bike || "—")}</p>
+              <p class="text-[10px] font-bold text-mxBlue-bright tabular mt-0.5 truncate">Best ${esc(rider.bestLap)}</p>
+            </div>
+          </div>
+        </div>
+      </button>`;
+  }).join("");
+
+  const mobileHtml = `
+    <div class="md:hidden space-y-3">
+      ${heroHtml}
+      ${rest.length ? `<div class="grid ${rest.length === 1 ? "grid-cols-1" : "grid-cols-2"} gap-3 items-stretch">${compactCards}</div>` : ""}
+    </div>`;
+
+  // ---- Desktop layout (md+): top 3 reordered visually [P2, P1, P3] as large showcase cards ----
   const top = riders.slice(0, 3);
   const orderedTop = top.length === 3 ? [top[1], top[0], top[2]] : top;
 
@@ -681,7 +778,7 @@ function renderPodium() {
     const frameClass = isP1 ? 'border-mxBlue/80' : isP2 ? 'border-slate-300/50' : 'border-mxRed/60';
 
     return `
-      <button onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="text-left group relative rounded-2xl p-5 sm:p-6 transition-all duration-200 hover:scale-[1.015] cursor-pointer overflow-hidden ${borderClass}">
+      <button onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="text-left group relative rounded-2xl p-5 sm:p-6 transition-all duration-200 md:hover:scale-[1.015] active:scale-[0.99] cursor-pointer overflow-hidden ${borderClass}">
         <!-- Giant background number watermark -->
         <span class="pointer-events-none select-none absolute -right-3 -bottom-5 font-display font-black italic text-[110px] leading-none opacity-[0.07] text-white group-hover:opacity-[0.12] transition-opacity">
           ${esc(rider.number)}
@@ -734,7 +831,7 @@ function renderPodium() {
     const frameClass = isP4 ? 'border-slate-500/70' : 'border-slate-600/70';
 
     return `
-      <button onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="text-left group relative w-full rounded-2xl p-4 sm:p-5 transition-all duration-200 hover:scale-[1.015] cursor-pointer overflow-hidden ${borderClass}">
+      <button onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="text-left group relative w-full rounded-2xl p-4 sm:p-5 transition-all duration-200 md:hover:scale-[1.015] active:scale-[0.99] cursor-pointer overflow-hidden ${borderClass}">
         <span class="pointer-events-none select-none absolute -right-2 -bottom-4 font-display font-black italic text-[84px] leading-none opacity-[0.07] text-white group-hover:opacity-[0.12] transition-opacity">
           ${esc(rider.number)}
         </span>
@@ -773,7 +870,8 @@ function renderPodium() {
     ? `<div class="grid grid-cols-1 ${extras.length === 1 ? "sm:grid-cols-1 max-w-sm" : "sm:grid-cols-2 max-w-2xl"} gap-4 sm:gap-5 mx-auto">${extraCards}</div>`
     : "";
 
-  container.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-stretch">${topCards}</div>${extraWrap}`;
+  const desktopHtml = `<div class="hidden md:block space-y-5"><div class="grid grid-cols-3 gap-5 items-stretch">${topCards}</div>${extraWrap}</div>`;
+  setHtmlIfChanged(container, mobileHtml + desktopHtml);
 }
 
 /* ------------------------------ standings table ------------------------------ */
@@ -801,6 +899,42 @@ function updateSortIcons() {
       el.className = "text-slate-600";
     }
   });
+  renderMobileSortBar();
+}
+
+// Phone sort chips (mirrors the clickable desktop table headers).
+function renderMobileSortBar() {
+  const bar = $("mobileSortBar");
+  if (!bar) return;
+  const defs = [
+    { key: "pos", label: "Pos" },
+    { key: "number", label: "#" },
+    { key: "name", label: "Name" },
+    { key: "heat1", label: "H1" },
+    { key: "heat2", label: "H2" },
+    { key: "bestLapSec", label: "Best Lap" },
+    { key: "totalPoints", label: "Pts" },
+  ];
+  const base = "sort-chip snap-start-item shrink-0 inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-4 rounded-full text-[11px] font-extrabold uppercase tracking-wider transition-all active:scale-95 cursor-pointer";
+  const html = `<span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 shrink-0 pr-0.5">Sort</span>` + defs.map(d => {
+    const active = d.key === sortKey;
+    const cls = active
+      ? base + " bg-mxBlue text-white shadow-md shadow-mxBlue/25"
+      : base + " bg-mxCard border border-mxBorder text-slate-300";
+    const arrow = active ? `<span class="text-[9px] leading-none">${sortDir === "asc" ? "▲" : "▼"}</span>` : "";
+    return `<button type="button" onclick="handleSort('${d.key}')" class="${cls}" aria-pressed="${active}">${esc(d.label)}${arrow}</button>`;
+  }).join("");
+  setHtmlIfChanged(bar, html);
+}
+
+function posBadgeClass(pos) {
+  return pos === 1
+    ? 'bg-mxBlue text-white font-black shadow shadow-mxBlue/40'
+    : pos === 2
+      ? 'bg-white text-mxBlack font-black'
+      : pos === 3
+        ? 'bg-mxRed text-white font-black'
+        : 'bg-slate-800 text-slate-300 font-bold';
 }
 
 function riderMark(r) {
@@ -850,9 +984,11 @@ function renderTable() {
   });
 
   $("riderCountBadge").textContent = `${riders.length} Rider${riders.length !== 1 ? "s" : ""}`;
+  const cardsWrap = $("leaderboardCards");
 
   if (riders.length === 0) {
-    tbody.innerHTML = "";
+    setHtmlIfChanged(tbody, "");
+    setHtmlIfChanged(cardsWrap, "");
     emptyState.classList.remove("hidden");
     const q = searchQuery.trim();
     $("emptyStateTitle").textContent = q ? "No riders match your search" : (currentClass ? "No results yet" : "No classes yet");
@@ -864,14 +1000,8 @@ function renderTable() {
   }
   emptyState.classList.add("hidden");
 
-  tbody.innerHTML = riders.map((rider) => {
-    const posBadge = rider.pos === 1
-      ? 'bg-mxBlue text-white font-black shadow shadow-mxBlue/40'
-      : rider.pos === 2
-        ? 'bg-white text-mxBlack font-black'
-        : rider.pos === 3
-          ? 'bg-mxRed text-white font-black'
-          : 'bg-slate-800 text-slate-300 font-bold';
+  const rowHtml = riders.map((rider) => {
+    const posBadge = posBadgeClass(rider.pos);
 
     const gapClass = rider.gap === 'LEADER'
       ? 'text-mxBlue-bright font-black'
@@ -914,6 +1044,44 @@ function renderTable() {
       </tr>
     `;
   }).join("");
+  setHtmlIfChanged(tbody, rowHtml);
+
+  // Phone cards: big tap targets with the same sorting and search as the table.
+  const cardsHtml = riders.map((rider) => {
+    const gapClass = rider.gap === "LEADER"
+      ? "text-mxBlue-bright font-black"
+      : "text-slate-400 font-semibold";
+    const teamBit = rider.team ? ` <span class="text-slate-600">•</span> ${esc(rider.team)}` : "";
+    return `
+      <button type="button" onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="w-full text-left flex items-start gap-3 px-4 py-3.5 active:bg-mxBlue/10 transition-colors cursor-pointer">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl text-sm tabular shrink-0 mt-0.5 ${posBadgeClass(rider.pos)}">${rider.pos}</span>
+        <span class="min-w-0 flex-1 block">
+          <span class="flex items-center justify-between gap-2">
+            <span class="flex items-center gap-2 min-w-0">
+              ${riderMark(rider.rider)}
+              <span class="font-display font-black italic text-xl text-white leading-none tabular shrink-0">#${esc(rider.number)}</span>
+              <span class="font-bold text-white text-[15px] leading-tight truncate">${esc(rider.name)}</span>
+            </span>
+            <span class="text-right shrink-0 leading-none whitespace-nowrap">
+              <span class="font-display font-black text-2xl text-white tabular">${rider.totalPoints}</span><span class="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 ml-0.5">pts</span>
+            </span>
+          </span>
+          <span class="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-slate-400 font-semibold truncate">${esc(rider.bike || "—")}${teamBit}</span>
+            <span class="inline-flex items-center gap-1 text-mxBlue-bright font-extrabold tabular shrink-0">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>${esc(rider.bestLap)}
+            </span>
+          </span>
+          <span class="mt-2 flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
+            <span class="px-2 py-1 rounded-md bg-mxBlack border border-mxBorder text-slate-400 tabular">H1 <span class="text-white ml-0.5">${heatText(rider.heat1)}</span></span>
+            <span class="px-2 py-1 rounded-md bg-mxBlack border border-mxBorder text-slate-400 tabular">H2 <span class="text-white ml-0.5">${heatText(rider.heat2)}</span></span>
+            ${rider.gap !== "—" ? `<span class="px-2 py-1 rounded-md bg-mxBlue/10 border border-mxBlue/30 ${gapClass} tabular">${esc(rider.gap)}</span>` : ""}
+            <span class="ml-auto inline-flex items-center gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">View <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span>
+          </span>
+        </span>
+      </button>`;
+  }).join("");
+  setHtmlIfChanged(cardsWrap, cardsHtml);
 }
 
 function renderAll() {
@@ -938,15 +1106,15 @@ function renderSchedule() {
 
   const container = $("scheduleContainer");
   if (!events.length) {
-    container.innerHTML = `
-      <div class="md:col-span-2 p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
+    setHtmlIfChanged(container, `
+      <div class="md:col-span-2 p-8 sm:p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
         <p class="font-display font-black italic text-2xl uppercase text-white">No events yet</p>
         <p class="text-slate-400 text-xs mt-1">Create an event and races in the scorer app and they will appear here.</p>
-      </div>`;
+      </div>`);
     return;
   }
 
-  container.innerHTML = events.map((ev, idx) => {
+  const eventsHtml = events.map((ev, idx) => {
     const races = ev.races || [];
     const liveRace = races.find(r => r.status === "live");
     const finishedRaces = races.filter(r => r.status === "finished");
@@ -975,11 +1143,11 @@ function renderSchedule() {
     }
 
     return `
-      <div class="p-5 rounded-2xl bg-mxCard border ${liveRace ? 'border-2 border-mxBlue shadow-xl shadow-mxBlue/20' : 'border-mxBorder'} flex flex-col justify-between gap-4">
+      <div class="p-4 sm:p-5 rounded-2xl bg-mxCard border ${liveRace ? 'border-2 border-mxBlue shadow-xl shadow-mxBlue/20' : 'border-mxBorder'} flex flex-col justify-between gap-4">
         <div class="flex items-start justify-between gap-3">
-          <div>
+          <div class="min-w-0">
             <span class="text-[11px] font-extrabold uppercase tracking-widest text-mxBlue-bright">Round ${idx + 1} • ${esc(prettyDate(ev.date) || "Date TBD")}</span>
-            <h3 class="font-display font-black italic text-2xl text-white mt-0.5">${esc(ev.name || `Round ${idx + 1}`)}</h3>
+            <h3 class="font-display font-black italic text-xl sm:text-2xl text-white mt-0.5 break-words">${esc(ev.name || `Round ${idx + 1}`)}</h3>
             <p class="text-xs text-slate-400 mt-1">${esc(infoLine)}</p>
           </div>
           <span class="px-2.5 py-1 rounded text-[10px] font-black uppercase tracking-wider shrink-0 ${badgeStyle}">${status}</span>
@@ -991,30 +1159,35 @@ function renderSchedule() {
       </div>
     `;
   }).join("");
+  setHtmlIfChanged(container, eventsHtml);
 }
 
 /* ------------------------------ riders directory ------------------------------ */
+
+function rfilterClass(active) {
+  const base = "rfilter-btn snap-start-item min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold uppercase cursor-pointer whitespace-nowrap transition-all";
+  return active
+    ? base + " bg-mxBlue text-white shadow-md shadow-mxBlue/25"
+    : base + " bg-slate-900 text-slate-300 border border-mxBorder hover:text-white hover:bg-slate-800";
+}
 
 function renderRiderFilters(classes) {
   const wrap = $("riderFilters");
   if (!wrap) return;
   const list = ["ALL"].concat(classes || displayClasses());
-  wrap.innerHTML = list.map(c => {
+  setHtmlIfChanged(wrap, list.map(c => {
     const active = c === riderFilter;
-    const clsName = active
-      ? 'rfilter-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase bg-mxBlue text-white cursor-pointer whitespace-nowrap'
-      : 'rfilter-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase bg-mxCard text-slate-300 border border-mxBorder hover:text-white cursor-pointer whitespace-nowrap';
     const label = c === "ALL" ? "All" : c;
-    return `<button type="button" onclick="renderRidersDirectory(this.dataset.rfilter)" data-rfilter="${esc(c)}" class="${clsName}">${esc(label)}</button>`;
-  }).join("");
+    return `<button type="button" onclick="renderRidersDirectory(this.dataset.rfilter)" data-rfilter="${esc(c)}" class="${rfilterClass(active)}" aria-pressed="${active}">${esc(label)}</button>`;
+  }).join(""));
 }
 
 function updateRiderFilterStyles() {
   document.querySelectorAll(".rfilter-btn").forEach(btn => {
     const active = btn.dataset.rfilter === riderFilter;
-    btn.className = active
-      ? 'rfilter-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase bg-mxBlue text-white cursor-pointer whitespace-nowrap'
-      : 'rfilter-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase bg-mxCard text-slate-300 border border-mxBorder hover:text-white cursor-pointer whitespace-nowrap';
+    const next = rfilterClass(active);
+    if (btn.className !== next) btn.className = next;
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
   });
 }
 
@@ -1030,16 +1203,16 @@ function renderRidersDirectory(filterClass) {
 
   const container = $("ridersDirectoryContainer");
   if (!list.length) {
-    container.innerHTML = `
-      <div class="sm:col-span-2 lg:col-span-3 p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
+    setHtmlIfChanged(container, `
+      <div class="sm:col-span-2 lg:col-span-3 p-8 sm:p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
         <p class="font-display font-black italic text-2xl uppercase text-white">No riders yet</p>
         <p class="text-slate-400 text-xs mt-1">Add riders in the scorer app and they will appear here.</p>
-      </div>`;
+      </div>`);
     return;
   }
 
-  container.innerHTML = list.map(r => `
-    <button onclick="openModalFromDirectory(this.dataset.riderId, this.dataset.cls)" data-rider-id="${esc(r.id)}" data-cls="${esc(r.raceClass)}" class="text-left group p-5 rounded-2xl bg-mxCard border border-mxBorder hover:border-mxBlue transition-all cursor-pointer flex items-center justify-between gap-4">
+  const directoryHtml = list.map(r => `
+    <button type="button" onclick="openModalFromDirectory(this.dataset.riderId, this.dataset.cls)" data-rider-id="${esc(r.id)}" data-cls="${esc(r.raceClass)}" class="text-left group p-4 sm:p-5 rounded-2xl bg-mxCard border border-mxBorder md:hover:border-mxBlue active:scale-[0.99] active:border-mxBlue transition-all cursor-pointer flex items-center justify-between gap-3 sm:gap-4">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <span class="px-2 py-0.5 rounded bg-mxBlack border border-mxBorder text-[10px] font-extrabold text-mxBlue-bright uppercase">${classChip(r.raceClass)}</span>
@@ -1051,10 +1224,11 @@ function renderRidersDirectory(filterClass) {
       </div>
       <div class="flex items-center gap-3 shrink-0">
         ${r.photo ? `<span class="w-12 h-12 rounded-xl overflow-hidden border border-mxBorder bg-mxBlack block"><img src="${esc(r.photo)}" alt="" class="w-full h-full object-cover"></span>` : ""}
-        <div class="font-display font-black italic text-4xl text-white/90 group-hover:text-mxBlue-bright tabular">#${esc(r.number)}</div>
+        <div class="font-display font-black italic text-3xl sm:text-4xl text-white/90 group-hover:text-mxBlue-bright tabular">#${esc(r.number)}</div>
       </div>
     </button>
   `).join("");
+  setHtmlIfChanged(container, directoryHtml);
 }
 
 function openModalFromDirectory(riderId, cls) {
@@ -1283,6 +1457,16 @@ function renderTracks() {
   const container = $("tracksContainer");
   if (!container) return;
 
+  // Re-render only when the weather snapshot (or its age/error state) changes.
+  // The live local clock keeps ticking independently through tickTrackClock().
+  const sig = [
+    weatherData ? weatherData.fetchedAt : "",
+    weatherError ? "err" : "",
+    weatherData ? weatherAgeText(weatherData.fetchedAt) : "",
+  ].join("|");
+  if (container.__mxSig === sig) { tickTrackClock(); return; }
+  container.__mxSig = sig;
+
   const w = weatherData;
   const clock = trackClockParts();
   const info = w ? weatherCodeInfo(w.code) : null;
@@ -1324,15 +1508,15 @@ function renderTracks() {
   ];
 
   const hourlyHtml = w && w.nextHours && w.nextHours.length ? `
-    <div class="rounded-2xl bg-mxBlack border border-mxBorder p-4 sm:p-5">
+    <div class="rounded-2xl bg-mxBlack border border-mxBorder p-3.5 sm:p-5">
       <div class="flex items-center justify-between gap-3 mb-3">
         <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400">Next Hours at the Track</span>
-        <span class="text-[10px] text-slate-500">Local time • Rain chance</span>
+        <span class="text-[10px] text-slate-500 hidden sm:inline">Local time • Rain chance</span>
       </div>
-      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-2.5">
         ${w.nextHours.map((h, i) => {
           const hourLabel = i === 0 ? "NOW" : timeOfIso(h.time);
-          return `<div class="rounded-xl border ${i === 0 ? "border-mxBlue/60 bg-mxBlue/10" : "border-mxBorder bg-mxCard/70"} px-2.5 py-3 text-center">
+          return `<div class="rounded-xl border ${i === 0 ? "border-mxBlue/60 bg-mxBlue/10" : "border-mxBorder bg-mxCard/70"} px-2 py-2.5 sm:py-3 text-center">
             <span class="block text-[10px] font-extrabold uppercase tracking-wider ${i === 0 ? "text-mxBlue-bright" : "text-slate-400"}">${esc(hourLabel)}</span>
             <span class="flex items-center justify-center my-2 text-slate-200">${weatherIcon(h.code, 1, "w-6 h-6")}</span>
             <span class="block font-display font-black italic text-xl leading-none text-white tabular">${h.temp != null ? Number(h.temp).toFixed(1) + "°" : "—"}</span>
@@ -1345,17 +1529,17 @@ function renderTracks() {
   container.innerHTML = `
     <div class="bg-mxCard border border-mxBorder rounded-2xl shadow-2xl overflow-hidden">
       <!-- Track header -->
-      <div class="px-5 sm:px-6 py-4 border-b border-mxBorder bg-gradient-to-r from-mxBlue/15 via-transparent to-mxRed/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-mxBorder bg-gradient-to-r from-mxBlue/15 via-transparent to-mxRed/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <span class="w-10 h-10 rounded-xl bg-mxBlue/20 border border-mxBlue/40 text-mxBlue-bright flex items-center justify-center shrink-0">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
           </span>
           <div class="min-w-0">
-            <a href="${TRACK.mapsUrl}" target="_blank" rel="noopener" class="font-display font-black italic text-2xl uppercase text-white hover:text-mxBlue-bright transition-colors inline-flex items-center gap-1.5 leading-none">
+            <a href="${TRACK.mapsUrl}" target="_blank" rel="noopener" class="font-display font-black italic text-2xl uppercase text-white hover:text-mxBlue-bright transition-colors inline-flex items-center gap-1.5 leading-none min-h-[44px] sm:min-h-0">
               ${esc(TRACK.name)}
               <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg>
             </a>
-            <p class="text-[11px] sm:text-xs text-slate-400 mt-1">${esc(TRACK.location)} • Live weather &amp; local time</p>
+            <p class="text-[11px] sm:text-xs text-slate-400 -mt-1 sm:mt-1">${esc(TRACK.location)} • Live weather &amp; local time</p>
           </div>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
@@ -1363,18 +1547,18 @@ function renderTracks() {
             ${w && !weatherError ? '<span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse-fast"></span>' : ""}${statusLabel}
           </span>
           <span class="text-[10px] font-semibold text-slate-400">${esc(updatedText)}</span>
-          <button type="button" id="weatherRefreshBtn" onclick="refreshWeather()" title="Refresh live conditions" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-mxBlack border border-mxBorder hover:border-mxBlue text-slate-300 hover:text-white text-[10px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer">
-            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
+          <button type="button" id="weatherRefreshBtn" onclick="refreshWeather()" title="Refresh live conditions" class="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-lg bg-mxBlack border border-mxBorder hover:border-mxBlue active:scale-95 text-slate-300 hover:text-white text-[11px] sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[10px] font-extrabold uppercase tracking-wider transition-all cursor-pointer">
+            <svg class="w-3.5 h-3.5 sm:w-3 sm:h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
             Refresh
           </button>
         </div>
       </div>
 
-      <div class="p-5 sm:p-6 space-y-4 sm:space-y-5">
+      <div class="p-4 sm:p-6 space-y-4 sm:space-y-5">
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
           <!-- Temperature & Condition -->
-          <div class="lg:col-span-2 relative overflow-hidden rounded-2xl border ${tone.border} bg-gradient-to-br from-slate-900 via-mxCard to-mxBlack p-5 sm:p-6">
-            <div class="relative z-10 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-5">
+          <div class="lg:col-span-2 relative overflow-hidden rounded-2xl border ${tone.border} bg-gradient-to-br from-slate-900 via-mxCard to-mxBlack p-4 sm:p-6">
+            <div class="relative z-10 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 sm:gap-5">
               <div>
                 <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400">Current Temperature</span>
                 <div class="mt-2 flex items-start gap-1">
@@ -1397,7 +1581,7 @@ function renderTracks() {
           </div>
 
           <!-- Local Time at the track -->
-          <div class="rounded-2xl border border-mxBorder bg-mxBlack p-5 sm:p-6 flex flex-col justify-between">
+          <div class="rounded-2xl border border-mxBorder bg-mxBlack p-4 sm:p-6 flex flex-col justify-between">
             <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400 flex items-center justify-between gap-2">
               <span>Local Time</span>
               <span class="text-mxBlue-bright">${TRACK.utcOffset}</span>
@@ -1411,9 +1595,9 @@ function renderTracks() {
         </div>
 
         <!-- Supporting conditions -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           ${metricTiles.map(t => `
-            <div class="p-4 rounded-xl bg-mxBlack border border-mxBorder">
+            <div class="p-3.5 sm:p-4 rounded-xl bg-mxBlack border border-mxBorder">
               <span class="text-slate-400 block text-[10px] uppercase font-extrabold tracking-widest">${esc(t.label)}</span>
               <strong class="block ${t.accent} font-display font-black italic text-2xl sm:text-3xl leading-none mt-1.5 tabular">${esc(t.value)}</strong>
               <span class="block text-[10px] sm:text-[11px] text-slate-500 font-semibold mt-1.5">${esc(t.sub)}</span>
@@ -1433,11 +1617,11 @@ function renderTracks() {
               <p class="text-xs text-slate-400 mt-1">${weatherError ? "Could not reach the live weather service. It retries automatically, or tap Refresh." : "Fetching temperature, wind and sky conditions for Prasit MX Track."}</p>
             </div>
           </div>
-          <button type="button" onclick="refreshWeather()" class="px-4 py-2 rounded-lg bg-mxBlue hover:bg-mxBlue-bright text-white text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer shrink-0">${weatherError ? "Try Again" : "Refresh"}</button>
+          <button type="button" onclick="refreshWeather()" class="min-h-[44px] px-5 py-2 rounded-lg bg-mxBlue hover:bg-mxBlue-bright active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer shrink-0">${weatherError ? "Try Again" : "Refresh"}</button>
         </div>` : ""}
 
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[10px] text-slate-500 pt-1">
-          <span>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="text-slate-400 hover:text-mxBlue-bright underline underline-offset-2">Open-Meteo.com</a> • Refreshes every 5 minutes</span>
+          <span>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="inline-flex items-center min-h-[44px] sm:min-h-0 -my-2 sm:my-0 px-0.5 text-slate-400 hover:text-mxBlue-bright underline underline-offset-2">Open-Meteo.com</a> • Refreshes every 5 minutes</span>
           <span>${w && w.obsTime ? `Data time: ${esc(String(w.obsTime).replace("T", " "))} local` : ""}</span>
         </div>
       </div>
@@ -1457,31 +1641,31 @@ function renderSeasonStandings() {
   $("seasonTitle").textContent = `${cls || "Championship"} Season Points${roundLabel}`;
   $("standingsSub").textContent = `Cumulative ${year} season points (${cls || "—"} Top 6) and official scoring format`;
 
-  $("seasonHead").innerHTML = `
+  setHtmlIfChanged($("seasonHead"), `
     <tr class="bg-mxBlack/80 border-b border-mxBorder text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-      <th class="py-3 px-4">Pos</th>
-      <th class="py-3 px-4">Rider</th>
-      ${events.map((_, i) => `<th class="py-3 px-3 text-right">R${i + 1}</th>`).join("")}
-      <th class="py-3 px-4 text-right text-white">Total</th>
-    </tr>`;
+      <th class="py-3 px-3 sm:px-4 text-left">Pos</th>
+      <th class="py-3 px-3 sm:px-4 text-left">Rider</th>
+      ${events.map((_, i) => `<th class="py-3 px-2 sm:px-3 text-right">R${i + 1}</th>`).join("")}
+      <th class="py-3 px-3 sm:px-4 text-right text-white">Total</th>
+    </tr>`);
 
   const tbody = $("seasonStandingsBody");
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="${events.length + 3}" class="py-8 px-4 text-center text-slate-400 text-xs font-semibold">No finished races yet — standings will appear once results are in.</td></tr>`;
+    setHtmlIfChanged(tbody, `<tr><td colspan="${events.length + 3}" class="py-8 px-4 text-center text-slate-400 text-xs font-semibold">No finished races yet — standings will appear once results are in.</td></tr>`);
     return;
   }
 
-  tbody.innerHTML = rows.map(s => `
+  setHtmlIfChanged(tbody, rows.map(s => `
     <tr class="hover:bg-mxBlue/10 transition-colors">
-      <td class="py-3 px-4 font-black text-white tabular">${s.pos}</td>
-      <td class="py-3 px-4"><span class="font-display font-black italic text-lg text-mxBlue-bright mr-2">#${esc(s.number)}</span><span class="font-bold text-white">${esc(s.name)}</span></td>
+      <td class="py-3 px-3 sm:px-4 font-black text-white tabular">${s.pos}</td>
+      <td class="py-3 px-3 sm:px-4 whitespace-nowrap"><span class="font-display font-black italic text-lg text-mxBlue-bright mr-1.5">#${esc(s.number)}</span><span class="font-bold text-white text-[13px] sm:text-sm">${esc(s.name)}</span></td>
       ${events.map(ev => {
         const pts = eventPointsForRider(ev, s.rider.id, cls);
-        return `<td class="py-3 px-3 text-right ${pts == null ? "text-slate-600" : "text-slate-300"} tabular">${pts == null ? "—" : pts}</td>`;
+        return `<td class="py-3 px-2 sm:px-3 text-right whitespace-nowrap ${pts == null ? "text-slate-600" : "text-slate-300"} tabular">${pts == null ? "—" : pts}</td>`;
       }).join("")}
-      <td class="py-3 px-4 text-right font-display font-black text-2xl text-white tabular">${s.totalPoints}</td>
+      <td class="py-3 px-3 sm:px-4 text-right font-display font-black text-xl sm:text-2xl text-white tabular">${s.totalPoints}</td>
     </tr>
-  `).join("");
+  `).join(""));
 }
 
 function renderRules() {
@@ -1489,15 +1673,17 @@ function renderRules() {
   const table = (tables[1] && tables[1].length ? tables[1] : tables[0]) || MOTO2_POINTS;
   const top = table.slice(0, 6);
 
-  $("rulesText").innerHTML = 'Each championship round consists of <strong class="text-white">one or more scored motos</strong>. Points from every finished moto are added to the championship total.';
-  $("rulesGrid").innerHTML = top.map((pts, i) => {
+  const rulesIntro = 'Each championship round consists of <strong class="text-white">one or more scored motos</strong>. Points from every finished moto are added to the championship total.';
+  if ($("rulesText").innerHTML !== rulesIntro) $("rulesText").innerHTML = rulesIntro;
+  setHtmlIfChanged($("rulesGrid"), top.map((pts, i) => {
     const n = i + 1;
     const ord = n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th";
     const valCls = n === 1 ? "text-mxBlue-bright" : n === 2 ? "text-white" : n === 3 ? "text-mxRed-bright" : "text-slate-200";
     const weight = n <= 3 ? "font-black" : "font-bold";
-    return `<div class="flex justify-between px-3 py-2 rounded-lg bg-mxBlack border border-mxBorder"><span class="text-slate-400 font-bold">${n}${ord} Place</span><span class="${valCls} ${weight} tabular">${pts} pts</span></div>`;
-  }).join("");
-  $("tieText").innerHTML = 'In the event of a points tie, the rider with more <strong class="text-white">race wins</strong> takes the higher position (then more podiums).';
+    return `<div class="flex justify-between gap-2 px-3 py-2.5 rounded-lg bg-mxBlack border border-mxBorder"><span class="text-slate-400 font-bold">${n}${ord} Place</span><span class="${valCls} ${weight} tabular">${pts} pts</span></div>`;
+  }).join(""));
+  const tieLine = 'In the event of a points tie, the rider with more <strong class="text-white">race wins</strong> takes the higher position (then more podiums).';
+  if ($("tieText").innerHTML !== tieLine) $("tieText").innerHTML = tieLine;
 }
 
 /* ------------------------------ rider telemetry modal ------------------------------ */
