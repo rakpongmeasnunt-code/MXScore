@@ -1742,6 +1742,11 @@ async function replaceCloud() {
 
 let displayTimer = null;
 let displayMode = "race";
+let displayClass = "All";
+let displaySearch = "";
+let displaySortKey = "pos";
+let displaySortDir = 1;
+let displayBodyKey = "";
 
 function openDisplay() {
   $("#displayMode").hidden = false;
@@ -1767,10 +1772,41 @@ function toggleFullscreen() {
 }
 
 function renderDisplay() {
-  $("#displayLeague").textContent = state.settings.leagueName || "Motocross League";
+  const name = String(state.settings.leagueName || "Motocross League").trim();
+  const words = name.split(/\s+/);
+  const leagueEl = $("#displayLeague");
+  if (words.length > 1) {
+    const last = words.pop();
+    leagueEl.innerHTML = esc(words.join(" ")) + ` <span class="disp-league-accent">${esc(last)}</span>`;
+  } else {
+    leagueEl.textContent = name;
+  }
+
   $$(".display-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === displayMode));
-  if (displayMode === "race") renderDisplayRace();
-  else renderDisplayStandings();
+
+  const liveRace = allRaces().find(r => r.status === "live");
+  $("#displayLive").hidden = !liveRace;
+
+  if (displayMode === "race") {
+    $("#displaySub").textContent = liveRace
+      ? `Live now · ${liveRace.name}${liveRace.className ? " · " + liveRace.className : ""}`
+      : "Live race timing & results";
+    renderDisplayRace();
+  } else {
+    const finished = allRaces().filter(r => r.status === "finished").length;
+    const active = state.riders.filter(r => r.active).length;
+    const nClasses = displayClasses().length;
+    $("#displaySub").textContent = `${nClasses} class${nClasses === 1 ? "" : "es"} · ${active} rider${active === 1 ? "" : "s"} · ${finished} race${finished === 1 ? "" : "s"} finished`;
+    renderDisplayStandings();
+  }
+}
+
+// Classes worth showing on the public display: only those with riders or races.
+function displayClasses() {
+  const races = allRaces();
+  return availableClasses().filter(c =>
+    state.riders.some(r => r.klass === c) || races.some(r => r.className === c)
+  );
 }
 
 function displayRace() {
@@ -1785,110 +1821,271 @@ function displayRace() {
 
 function renderDisplayRace() {
   const race = displayRace();
-  $("#displayTitle").textContent = race ? (race.status === "live" ? "LIVE · " : "") + race.name + " — " + (race.className || "") : "No race";
-  if (!race) { $("#displayBody").innerHTML = '<p style="color:#64748b;font-size:22px">No races yet.</p>'; return; }
+  const body = $("#displayBody");
+  if (!race) {
+    displayBodyKey = "race|empty";
+    body.innerHTML = `<div class="disp-wrap"><div class="disp-empty disp-empty-card">
+      <div class="disp-empty-icon">🏁</div>
+      <p class="disp-empty-title">No races yet</p>
+      <p class="disp-empty-sub">Create an event and a race in the scorer app and it will show up here.</p>
+    </div></div>`;
+    return;
+  }
+  displayBodyKey = "race|" + race.id;
+
   const rows = raceRows(race);
   const order = currentOrder(race);
   const byId = {}; rows.forEach(r => { byId[r.id] = r; });
   const placed = order.map(id => byId[id]).filter(Boolean);
   const leader = placed[0];
+  const statusLabel = race.status === "live" ? "LIVE" : race.status === "finished" ? "FINAL" : "UPCOMING";
+  const statusClass = race.status === "live" ? "live" : race.status === "finished" ? "final" : "upcoming";
+  const tableTitle = race.status === "finished" ? "Final Classification" : race.status === "live" ? "Live Timing" : "Entry List";
+  const hint = `${race.lapsTarget || 0} laps · Moto ${race.moto || 1}${race.status === "live" ? " · Race in progress" : ""}`;
+
+  const raceOver = race.status === "finished";
+  const titleHasClass = race.className && String(race.name || "").toLowerCase().includes(String(race.className).toLowerCase());
+
   const trs = placed.map((r, i) => {
-    const gap = leader && i > 0 ? "+" + fmt(r.total - leader.total) : "—";
-    const posColor = i === 0 ? "#f59e0b" : i === 1 ? "#94a3b8" : i === 2 ? "#b45309" : "#64748b";
+    const gap = r.status !== "finished" || !leader
+      ? '<span class="disp-gap">—</span>'
+      : i === 0
+        ? '<span class="disp-gap leader">LEADER</span>'
+        : `<span class="disp-gap">+${fmt(r.total - leader.total)}</span>`;
+    const posCls = i === 0 ? "p1" : i === 1 ? "p2" : i === 2 ? "p3" : "";
+    const avatar = r.rider.photo
+      ? `<span class="disp-avatar"><img src="${esc(r.rider.photo)}" alt="" /></span>`
+      : `<span class="disp-avatar" style="background:${esc(r.rider.color || "#334155")};color:${contrastText(r.rider.color)}">${esc(r.rider.number)}</span>`;
+    // Only call out DNF/DNS once the race is over — while it is live, riders still on track are not DNF.
+    const tag = !raceOver ? ""
+      : r.status === "dnf" ? '<span class="disp-tag red">DNF</span>'
+      : r.status === "dns" ? '<span class="disp-tag">DNS</span>' : "";
     return `<tr>
-      <td class="pos" style="color:${posColor}">${i + 1}</td>
-      <td><span class="num">${esc(r.rider.number)}</span></td>
-      <td>${esc(r.rider.name)}</td>
-      <td class="muted">${esc(r.rider.klass || "")}</td>
-      <td class="right mono">${r.laps}</td>
-      <td class="right mono">${fmt(r.total)}</td>
-      <td class="right mono muted">${gap}</td>
-      <td class="right mono">${fmt(r.best)}</td>
+      <td class="pos-cell"><span class="disp-pos ${posCls}">${i + 1}</span></td>
+      <td><span class="disp-rider-num">#${esc(r.rider.number)}</span></td>
+      <td><div class="disp-rider-cell">${avatar}<span class="disp-rider-name">${esc(r.rider.name)}</span>${tag}</div></td>
+      <td class="right disp-stat">${r.laps}</td>
+      <td class="right disp-time">${r.laps ? fmt(r.total) : "—"}</td>
+      <td class="right">${gap}</td>
+      <td class="right disp-best">${fmt(r.best)}</td>
     </tr>`;
   }).join("");
-  $("#displayBody").innerHTML = `
-    <div style="margin-bottom:16px;color:#94a3b8;font-size:15px">
-      ${race.status === "live" ? "Race in progress — provisional results" : race.status === "finished" ? "Final classification" : "Not started"}
+
+  body.innerHTML = `<div class="disp-wrap">
+    <div class="disp-section-head">
+      <span class="disp-bar-mark"></span>
+      <h2 class="disp-h2">${esc(race.name)}${race.className && !titleHasClass ? ` <span>${esc(race.className)}</span>` : ""}</h2>
+      <span class="disp-status ${statusClass}">${statusLabel}</span>
     </div>
-    <table class="display-table">
-      <thead><tr><th>Pos</th><th>#</th><th>Rider</th><th>Class</th><th class="right">Laps</th><th class="right">Total</th><th class="right">Gap</th><th class="right">Best</th></tr></thead>
-      <tbody>${trs || '<tr><td colspan="8" class="muted">No riders finished.</td></tr>'}</tbody>
-    </table>`;
+    <section class="disp-table-card">
+      <div class="disp-table-head">
+        <div class="disp-table-title">
+          <h2 class="disp-h2">${tableTitle}</h2>
+          <span class="disp-count">${placed.length} Rider${placed.length === 1 ? "" : "s"}</span>
+        </div>
+        <p class="disp-hint">${esc(hint)}</p>
+      </div>
+      <div class="disp-table-wrap">
+        <table class="disp-table disp-race-table">
+          <thead><tr><th>Pos</th><th>Rider #</th><th>Rider Name</th><th class="right">Laps</th><th class="right">Total Time</th><th class="right">Gap</th><th class="right">Best Lap</th></tr></thead>
+          <tbody>${trs || '<tr class="disp-empty-row"><td colspan="7">No riders entered in this race yet.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </section>
+  </div>`;
 }
 
 function renderDisplayStandings() {
-  $("#displayTitle").textContent = "Championship standings";
-  const classes = availableClasses();
-  const finished = allRaces().filter(r => r.status === "finished").length;
-  const active = state.riders.filter(r => r.active).length;
-  const overall = computeStandings("All");
-  const leader = overall[0];
-
-  const blocks = classes.map(c => {
-    const s = computeStandings(c);
-    return s.length ? displayClassBlock(c, s) : "";
-  }).join("");
-
-  $("#displayBody").innerHTML = `
-    <div class="dash-stats">
-      <div class="dash-stat"><div class="dash-stat-v">${active}</div><div class="dash-stat-l">Riders</div></div>
-      <div class="dash-stat"><div class="dash-stat-v">${finished}</div><div class="dash-stat-l">Races finished</div></div>
-      <div class="dash-stat"><div class="dash-stat-v">${leader ? leader.points : 0}</div><div class="dash-stat-l">${leader ? esc(leader.rider.name) : "Points leader"}</div></div>
-    </div>
-    ${blocks || '<p style="color:#64748b;font-size:20px">No results yet.</p>'}`;
+  const classes = displayClasses();
+  if (displayClass !== "All" && !classes.includes(displayClass)) displayClass = "All";
+  const key = "standings|" + displayClass + "|" + classes.join(",");
+  if (displayBodyKey !== key) {
+    displayBodyKey = key;
+    $("#displayBody").innerHTML = displayStandingsScaffold(classes);
+  }
+  updateDisplayStandings();
 }
 
-function displayClassBlock(c, standings) {
-  const cc = classColor(c);
-  const top = standings.slice(0, 3);
-  const medal = ["#f59e0b", "#94a3b8", "#b45309"];
+function displayStandingsScaffold(classes) {
+  const tabs = ["All"].concat(classes).map(c => {
+    const active = c === displayClass;
+    const label = c === "All" ? "All classes" : c;
+    return `<button type="button" class="disp-tab${active ? " active" : ""}" data-action="display-class" data-value="${esc(c)}">${esc(label)}</button>`;
+  }).join("");
+  return `<div class="disp-wrap">
+    <div class="disp-controls">
+      <div class="disp-tabs" role="tablist" aria-label="Race classes">${tabs}</div>
+      <div class="disp-search">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="dispSearchInput" type="text" placeholder="Search rider name, #, team or bike…" value="${esc(displaySearch)}" autocomplete="off" />
+        <button type="button" class="disp-search-clear" id="dispSearchClear" data-action="display-search-clear" title="Clear search"${displaySearch ? "" : " hidden"}>×</button>
+      </div>
+    </div>
+    <div class="disp-section-head">
+      <span class="disp-bar-mark"></span>
+      <h2 class="disp-h2">Podium <span>Leaders</span></h2>
+      <span class="disp-class-pill" id="dispClassPill"></span>
+    </div>
+    <div class="disp-podium" id="dispPodium"></div>
+    <section class="disp-table-card">
+      <div class="disp-table-head">
+        <div class="disp-table-title">
+          <h2 class="disp-h2">Official Standings</h2>
+          <span class="disp-count" id="dispCount">0 Riders</span>
+        </div>
+        <p class="disp-hint">Click column headers to sort · Live standings update automatically</p>
+      </div>
+      <div class="disp-table-wrap" id="dispTableWrap">
+        <table class="disp-table">
+          <thead id="dispHead"></thead>
+          <tbody id="dispRows"></tbody>
+        </table>
+      </div>
+      <div class="disp-empty" id="dispEmpty" hidden>
+        <div class="disp-empty-icon">🏁</div>
+        <p class="disp-empty-title">No results yet</p>
+        <p class="disp-empty-sub">Standings will appear here as soon as a race is finished.</p>
+      </div>
+    </section>
+  </div>`;
+}
 
-  const podiumCard = (s, place) => {
-    if (!s) return '<div class="podium-card place-' + place + ' empty"><span class="muted">—</span></div>';
-    const avatar = s.rider.photo
-      ? `<div class="podium-avatar"><img src="${esc(s.rider.photo)}" alt="" /></div>`
-      : `<div class="podium-avatar" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</div>`;
-    return `<div class="podium-card place-${place}">
-      <div class="podium-bar" style="background:${medal[place - 1]}"></div>
-      ${avatar}
-      <div class="podium-name">${esc(s.rider.name)}</div>
-      <div class="podium-meta">#${esc(s.rider.number)}</div>
-      <div class="podium-points">${s.points}<small> pts</small></div>
-    </div>`;
+function sortDisplayStandings(list) {
+  const key = displaySortKey;
+  const val = s => {
+    switch (key) {
+      case "number": return parseInt(s.rider.number, 10) || 9999;
+      case "name": return String(s.rider.name || "").toLowerCase();
+      case "wins": return s.wins;
+      case "podiums": return s.podiums;
+      case "best": return s.bestLap == null ? Number.MAX_SAFE_INTEGER : s.bestLap;
+      case "points": return s.points;
+      default: return s._pos;
+    }
   };
+  return list.sort((a, b) => {
+    const va = val(a), vb = val(b);
+    let d = key === "name" ? String(va).localeCompare(String(vb)) : va - vb;
+    if (d === 0) d = a._pos - b._pos;
+    return displaySortDir * d;
+  });
+}
 
-  const trs = standings.map((s, i) => {
-    const posColor = i === 0 ? "#f59e0b" : i === 1 ? "#94a3b8" : i === 2 ? "#b45309" : "#64748b";
-    const avatar = s.rider.photo
-      ? `<span class="dash-avatar"><img src="${esc(s.rider.photo)}" alt="" /></span>`
-      : `<span class="dash-avatar" style="background:${esc(s.rider.color || "#64748b")};color:${contrastText(s.rider.color)}">${esc(s.rider.number)}</span>`;
+function displayPodiumHtml(top) {
+  if (!top.length) return '<div class="disp-podium-empty">No finished races yet — the podium will appear here.</div>';
+  const labels = ["1ST PLACE", "2ND PLACE", "3RD PLACE"];
+  return top.map((s, i) => {
+    const place = i + 1;
+    const r = s.rider;
+    const photo = r.photo
+      ? `<span class="disp-podium-photo"><img src="${esc(r.photo)}" alt="" /></span>`
+      : `<span class="disp-podium-photo disp-podium-plate" style="background:${esc(r.color || "#334155")};color:${contrastText(r.color)}">${esc(r.number)}</span>`;
+    return `<div class="disp-podium-card place-${place}">
+      <span class="disp-watermark" aria-hidden="true">${esc(r.number)}</span>
+      <div class="disp-podium-top">
+        <div>
+          <span class="disp-slat">${labels[i]}</span>
+          <div class="disp-num-row">
+            <span class="disp-big-num">#${esc(r.number)}</span>
+            ${r.klass ? `<span class="disp-tag">${esc(r.klass)}</span>` : ""}
+          </div>
+        </div>
+        <div class="disp-podium-pts">
+          <span class="disp-pts-label">Total Pts</span>
+          <span class="disp-pts-val">${s.points}</span>
+        </div>
+      </div>
+      <div class="disp-podium-foot">
+        <div class="disp-podium-rider">
+          ${photo}
+          <div class="disp-podium-names">
+            <div class="disp-podium-name">${esc(r.name)}</div>
+            <div class="disp-podium-meta">${esc(r.team || "Independent")}${r.bike ? " · " + esc(r.bike) : ""}</div>
+          </div>
+        </div>
+        <div class="disp-podium-best"><span>Best Lap</span><b>${fmt(s.bestLap)}</b></div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function updateDisplayStandings() {
+  const full = computeStandings(displayClass).map((s, i) => Object.assign({}, s, { _pos: i + 1 }));
+
+  const pill = $("#dispClassPill");
+  if (pill) pill.textContent = displayClass === "All" ? "All classes" : displayClass + " class";
+
+  const podium = $("#dispPodium");
+  if (podium) podium.innerHTML = displayPodiumHtml(full.slice(0, 3));
+
+  const q = displaySearch.trim().toLowerCase();
+  const rows = sortDisplayStandings(full.slice()).filter(s => !q ||
+    [s.rider.name, s.rider.number, s.rider.team, s.rider.bike, s.rider.klass]
+      .some(v => String(v || "").toLowerCase().includes(q))
+  );
+  const leaderPts = full.length ? full[0].points : 0;
+
+  const thead = $("#dispHead");
+  if (thead) {
+    const cols = [
+      { key: "pos", label: "Pos", cls: "" },
+      { key: "number", label: "Rider #", cls: "" },
+      { key: "name", label: "Rider Name", cls: "" },
+      { key: "", label: "Team / Bike", cls: "" },
+      { key: "wins", label: "Wins", cls: "right" },
+      { key: "podiums", label: "Podiums", cls: "right" },
+      { key: "best", label: "Best Lap", cls: "right" },
+      { key: "", label: "Gap", cls: "right" },
+      { key: "points", label: "Total Pts", cls: "right" },
+    ];
+    thead.innerHTML = "<tr>" + cols.map(c => {
+      if (!c.key) return `<th class="${c.cls}">${c.label}</th>`;
+      const active = displaySortKey === c.key;
+      const ico = active ? (displaySortDir > 0 ? "▲" : "▼") : "↕";
+      return `<th class="${c.cls} sortable${active ? " sorted" : ""}" data-action="display-sort" data-key="${c.key}" title="Sort by ${esc(c.label)}">${c.label}<span class="sort-ico">${ico}</span></th>`;
+    }).join("") + "</tr>";
+  }
+
+  const tbody = $("#dispRows");
+  const wrap = $("#dispTableWrap");
+  const empty = $("#dispEmpty");
+  const count = $("#dispCount");
+  if (count) count.textContent = `${rows.length} Rider${rows.length === 1 ? "" : "s"}`;
+  if (empty) empty.hidden = full.length > 0;
+  if (wrap) wrap.hidden = full.length === 0;
+  if (!tbody) return;
+  if (!full.length) { tbody.innerHTML = ""; return; }
+  if (!rows.length) {
+    tbody.innerHTML = `<tr class="disp-empty-row"><td colspan="9">No riders match your search. <button type="button" class="disp-link" data-action="display-search-clear">Clear search</button></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(s => {
+    const r = s.rider;
+    const posCls = s._pos === 1 ? "p1" : s._pos === 2 ? "p2" : s._pos === 3 ? "p3" : "";
+    const avatar = r.photo
+      ? `<span class="disp-avatar"><img src="${esc(r.photo)}" alt="" /></span>`
+      : `<span class="disp-avatar" style="background:${esc(r.color || "#334155")};color:${contrastText(r.color)}">${esc(r.number)}</span>`;
+    const classTag = r.klass ? `<span class="disp-tag">${esc(r.klass)}</span>` : "";
+    const bike = r.bike ? `<div class="disp-bike">${esc(r.bike)}</div>` : "";
+    const team = r.team ? `<div class="disp-team">${esc(r.team)}</div>` : "";
+    const gap = s._pos === 1
+      ? '<span class="disp-gap leader">LEADER</span>'
+      : (leaderPts - s.points > 0
+        ? `<span class="disp-gap">-${leaderPts - s.points}</span>`
+        : '<span class="disp-gap">—</span>');
     return `<tr>
-      <td class="pos" style="color:${posColor}">${i + 1}</td>
-      <td>${avatar}</td>
-      <td><div class="dash-name">${esc(s.rider.name)}</div><div class="dash-sub">#${esc(s.rider.number)}</div></td>
-      <td class="right" style="color:var(--brand-2);font-weight:800;font-size:20px">${s.points}</td>
-      <td class="right mono muted">${s.wins}</td>
-      <td class="right mono muted">${fmt(s.bestLap)}</td>
+      <td class="pos-cell"><span class="disp-pos ${posCls}">${s._pos}</span></td>
+      <td><span class="disp-rider-num">#${esc(r.number)}</span></td>
+      <td><div class="disp-rider-cell">${avatar}<span class="disp-rider-name">${esc(r.name)}</span>${classTag}</div></td>
+      <td>${bike}${team}${!bike && !team ? '<span class="disp-team">—</span>' : ""}</td>
+      <td class="right disp-stat">${s.wins}</td>
+      <td class="right disp-stat">${s.podiums}</td>
+      <td class="right disp-best">${fmt(s.bestLap)}</td>
+      <td class="right">${gap}</td>
+      <td class="right disp-pts">${s.points}</td>
     </tr>`;
   }).join("");
-
-  return `
-    <div class="display-class-block">
-      <div class="display-class-head">
-        <span class="display-class-badge" style="background:${cc};color:${contrastText(cc)}">${esc(c)}</span>
-        <span class="display-class-title">${esc(c)} Championship</span>
-        <span class="display-class-meta">${standings.length} rider${standings.length === 1 ? "" : "s"}</span>
-      </div>
-      <div class="podium">
-        ${podiumCard(top[1], 2)}
-        ${podiumCard(top[0], 1)}
-        ${podiumCard(top[2], 3)}
-      </div>
-      <table class="display-table">
-        <thead><tr><th>Pos</th><th></th><th>Rider</th><th class="right">Points</th><th class="right">Wins</th><th class="right">Best</th></tr></thead>
-        <tbody>${trs}</tbody>
-      </table>
-    </div>`;
 }
 
 /* ------------------------------ topbar clock ------------------------------ */
@@ -1964,6 +2161,23 @@ document.addEventListener("click", function (e) {
     case "sync-now": syncNow(); break;
     case "display-open": openDisplay(); break;
     case "display-tab": displayMode = act.dataset.tab; renderDisplay(); break;
+    case "display-class": displayClass = act.dataset.value; renderDisplay(); break;
+    case "display-sort": {
+      const k = act.dataset.key;
+      if (displaySortKey === k) displaySortDir = -displaySortDir;
+      else { displaySortKey = k; displaySortDir = (k === "wins" || k === "podiums" || k === "points") ? -1 : 1; }
+      renderDisplay();
+      break;
+    }
+    case "display-search-clear": {
+      displaySearch = "";
+      const si = $("#dispSearchInput");
+      if (si) { si.value = ""; si.focus(); }
+      const sc = $("#dispSearchClear");
+      if (sc) sc.hidden = true;
+      updateDisplayStandings();
+      break;
+    }
     case "display-close": closeDisplay(); break;
     case "display-fullscreen": toggleFullscreen(); break;
   }
@@ -1995,6 +2209,15 @@ document.addEventListener("change", function (e) {
   if (e.target && e.target.id === "riderPhotoFile") {
     handlePhotoFile(e.target.files && e.target.files[0]);
     e.target.value = "";
+  }
+});
+
+document.addEventListener("input", function (e) {
+  if (e.target && e.target.id === "dispSearchInput") {
+    displaySearch = e.target.value;
+    const clear = $("#dispSearchClear");
+    if (clear) clear.hidden = !displaySearch;
+    if (displayMode === "standings" && !$("#displayMode").hidden) updateDisplayStandings();
   }
 });
 
@@ -2036,8 +2259,10 @@ document.addEventListener("keydown", function (e) {
     return;
   }
 
-  // Fullscreen toggle while the public display is open.
-  if ((e.key === "f" || e.key === "F") && !$("#displayMode").hidden) {
+  // Fullscreen toggle while the public display is open (ignore while typing in the search box).
+  const dispTag = document.activeElement ? document.activeElement.tagName : "";
+  const typingInDisplay = dispTag === "INPUT" || dispTag === "TEXTAREA";
+  if ((e.key === "f" || e.key === "F") && !$("#displayMode").hidden && !typingInDisplay) {
     e.preventDefault();
     toggleFullscreen();
     return;

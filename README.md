@@ -53,8 +53,9 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 - Export any race's results to CSV.
 
 ### Public display
-- Click the **monitor** button in the top bar to open a full-screen, auto-refreshing display — perfect for a TV or projector at the track.
-- Switch between **Live race** (provisional results as laps are recorded) and **Standings** (the championship table).
+- Click **View live leaderboard** on the sign-in screen (no PIN needed) or the **monitor** button in the top bar to open a full-screen, auto-refreshing racing-style display — perfect for a TV or projector at the track.
+- **Standings** tab: dark motorsport theme with a top-3 **podium showcase**, class tabs (e.g. Pro 250, Semi Pro…), a rider search box, and a sortable standings table (click column headers). Pick **All classes** for the overall table or one class to isolate that championship.
+- **Live race** tab: provisional results as laps are recorded — position, laps, total time, gap and best lap, with DNF/DNS tags.
 - Press **F** for true fullscreen, or **Esc** to exit.
 
 ### Shared league (cloud sync)
