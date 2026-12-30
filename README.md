@@ -55,7 +55,7 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 ### Public display
 - Click **View live leaderboard** on the sign-in screen (no PIN needed) or the **monitor** button in the top bar to open the standalone public display (`display.html`) — perfect for a TV or projector at the track. It is read-only for visitors and needs no sign-in.
 - The design replicates the Cambodia Motocross 2026 leaderboard reference: dark motorsport theme, racing-grid background, slanted podium badges, Barlow Condensed italic headings and Inter body text, and five views:
-  - **Leaderboard** — class tabs (with class colour markers), top-3 **Podium Leaders**, rider search, and a sortable standings table with Heat 1, Heat 2, Best Lap, Gap, Total Pts and a **View** telemetry panel. Rider photos and bike colours appear beside each name.
+  - **Leaderboard** — class tabs (with class colour markers), top-5 **Podium Leaders** (large 1st–3rd cards plus slightly smaller 4th & 5th place cards, all with rider profile pictures), rider search, and a sortable standings table with Heat 1, Heat 2, Best Lap, Gap, Total Pts and a **View** telemetry panel. Rider photos and bike colours appear beside each name.
   - **Schedule & Events** — one card per event in the shared league, with rounds, race counts, status (upcoming / in progress / live now / completed) and the round winner.
   - **Riders & Teams** — filterable directory of every rider; click a card to open their telemetry.
   - **Tracks & Conditions** — per-class lap records, championship leader, roster size and race progress.

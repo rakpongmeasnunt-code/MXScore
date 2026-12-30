@@ -585,24 +585,46 @@ function bikePill(r) {
   return `<span class="text-xs font-bold text-slate-400 uppercase px-1.5 py-0.5 rounded bg-mxBlack border border-mxBorder whitespace-nowrap"><span class="inline-block w-2 h-2 rounded-sm mr-1.5 align-middle" style="background:${color}"></span>${esc(label)}</span>`;
 }
 
+function placeLabel(pos) {
+  const labels = ["1ST PLACE", "2ND PLACE", "3RD PLACE", "4TH PLACE", "5TH PLACE"];
+  return labels[pos - 1] || `P${pos}`;
+}
+
+function initialsOf(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+}
+
+// Profile picture for a podium card; falls back to the rider's initials.
+function podiumAvatar(r, sizeClass, frameClass, textClass) {
+  const initials = esc(initialsOf(r.name));
+  const base = `relative inline-flex items-center justify-center ${sizeClass} rounded-xl overflow-hidden bg-mxBlack border-2 ${frameClass} shrink-0`;
+  const fallback = `<span class="font-display font-black italic ${textClass} text-slate-400">${initials}</span>`;
+  if (!r.photo) return `<span class="${base}">${fallback}</span>`;
+  return `<span class="${base}">${fallback}<img src="${esc(r.photo)}" alt="${esc(r.name || "Rider")} profile picture" class="absolute inset-0 w-full h-full object-cover" onerror="this.style.display='none'"></span>`;
+}
+
 function renderPodium() {
   const container = $("podiumContainer");
   if (!container) return;
-  const riders = classStandings(currentClass).slice(0, 3);
+  const riders = classStandings(currentClass).slice(0, 5);
 
   if (!riders.length) {
     container.innerHTML = `
-      <div class="md:col-span-3 p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
+      <div class="p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
         <p class="font-display font-black italic text-2xl uppercase text-white">No podium yet</p>
-        <p class="text-slate-400 text-xs mt-1">Finish a race to crown the top three riders.</p>
+        <p class="text-slate-400 text-xs mt-1">Finish a race to crown the top five riders.</p>
       </div>`;
     return;
   }
 
-  // Reorder visually on desktop: [P2, P1, P3]
-  const ordered = riders.length === 3 ? [riders[1], riders[0], riders[2]] : riders;
+  // Top 3: reorder visually on desktop [P2, P1, P3] and keep the large showcase cards.
+  const top = riders.slice(0, 3);
+  const orderedTop = top.length === 3 ? [top[1], top[0], top[2]] : top;
 
-  container.innerHTML = ordered.map((rider) => {
+  const topCards = orderedTop.map((rider) => {
     const isP1 = rider.pos === 1;
     const isP2 = rider.pos === 2;
 
@@ -619,6 +641,7 @@ function renderPodium() {
         : 'bg-mxRed text-white';
 
     const numColor = isP1 ? 'text-mxBlue-bright' : isP2 ? 'text-slate-200' : 'text-mxRed-bright';
+    const frameClass = isP1 ? 'border-mxBlue/80' : isP2 ? 'border-slate-300/50' : 'border-mxRed/60';
 
     return `
       <button onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="text-left group relative rounded-2xl p-5 sm:p-6 transition-all duration-200 hover:scale-[1.015] cursor-pointer overflow-hidden ${borderClass}">
@@ -630,7 +653,7 @@ function renderPodium() {
         <div class="relative z-10 flex items-start justify-between gap-3">
           <div>
             <span class="inline-flex items-center px-2.5 py-1 rounded slant-badge text-xs font-black uppercase tracking-widest ${badgeClass}">
-              ${isP1 ? '1ST PLACE' : isP2 ? '2ND PLACE' : '3RD PLACE'}
+              ${placeLabel(rider.pos)}
             </span>
             <div class="mt-3 flex items-center gap-2.5">
               <span class="font-display font-black italic text-4xl leading-none ${numColor}">#${esc(rider.number)}</span>
@@ -644,18 +667,76 @@ function renderPodium() {
           </div>
         </div>
 
-        <div class="relative z-10 mt-4 pt-4 border-t border-white/10">
-          <h3 class="font-display font-black italic text-2xl text-white group-hover:text-mxBlue-bright transition-colors leading-tight">
-            ${esc(rider.name)}
-          </h3>
-          <p class="text-xs sm:text-sm font-semibold text-slate-300 mt-1 flex items-center justify-between gap-2">
-            <span class="truncate">${esc(rider.bike || "—")}</span>
-            <span class="text-xs font-bold tabular text-mxBlue-bright shrink-0">${esc(rider.bestLap)}</span>
-          </p>
+        <div class="relative z-10 mt-4 pt-4 border-t border-white/10 flex items-center gap-3.5">
+          ${podiumAvatar(rider.rider, "w-16 h-16", frameClass, "text-xl")}
+          <div class="min-w-0 flex-1">
+            <h3 class="font-display font-black italic text-2xl text-white group-hover:text-mxBlue-bright transition-colors leading-tight truncate">
+              ${esc(rider.name)}
+            </h3>
+            <p class="text-xs sm:text-sm font-semibold text-slate-300 mt-1 flex items-center justify-between gap-2">
+              <span class="truncate">${esc(rider.bike || "—")}</span>
+              <span class="text-xs font-bold tabular text-mxBlue-bright shrink-0">${esc(rider.bestLap)}</span>
+            </p>
+          </div>
         </div>
       </button>
     `;
   }).join("");
+
+  // 4th & 5th: compact cards in a centered row, slightly smaller than the top 3.
+  const extras = riders.slice(3, 5);
+  const extraCards = extras.map((rider) => {
+    const isP4 = rider.pos === 4;
+    const borderClass = isP4
+      ? 'border border-slate-600/70 bg-gradient-to-b from-slate-700/40 via-mxCard to-mxBlack'
+      : 'border border-slate-700/80 bg-gradient-to-b from-slate-800/35 via-mxCard to-mxBlack';
+    const badgeClass = isP4
+      ? 'bg-slate-700 text-slate-100 border border-slate-500/50'
+      : 'bg-slate-800 text-slate-300 border border-slate-600/60';
+    const numColor = isP4 ? 'text-slate-200' : 'text-slate-300';
+    const frameClass = isP4 ? 'border-slate-500/70' : 'border-slate-600/70';
+
+    return `
+      <button onclick="openModalById(this.dataset.riderId)" data-rider-id="${esc(rider.rider.id)}" class="text-left group relative w-full rounded-2xl p-4 sm:p-5 transition-all duration-200 hover:scale-[1.015] cursor-pointer overflow-hidden ${borderClass}">
+        <span class="pointer-events-none select-none absolute -right-2 -bottom-4 font-display font-black italic text-[84px] leading-none opacity-[0.07] text-white group-hover:opacity-[0.12] transition-opacity">
+          ${esc(rider.number)}
+        </span>
+
+        <div class="relative z-10 flex items-start justify-between gap-3">
+          <span class="inline-flex items-center px-2.5 py-1 rounded slant-badge text-[10px] font-black uppercase tracking-widest ${badgeClass}">
+            ${placeLabel(rider.pos)}
+          </span>
+          <div class="text-right">
+            <span class="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Total Pts</span>
+            <span class="font-display font-black text-4xl leading-none text-white tabular">${rider.totalPoints}</span>
+          </div>
+        </div>
+
+        <div class="relative z-10 mt-3 pt-3 border-t border-white/10 flex items-center gap-3">
+          ${podiumAvatar(rider.rider, "w-12 h-12", frameClass, "text-base")}
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="font-display font-black italic text-2xl leading-none ${numColor}">#${esc(rider.number)}</span>
+              ${bikePill(rider.rider)}
+            </div>
+            <h3 class="font-display font-black italic text-xl text-white group-hover:text-mxBlue-bright transition-colors leading-tight mt-1 truncate">
+              ${esc(rider.name)}
+            </h3>
+            <p class="text-[11px] font-semibold text-slate-300 mt-0.5 flex items-center justify-between gap-2">
+              <span class="truncate">${esc(rider.bike || "—")}</span>
+              <span class="font-bold tabular text-mxBlue-bright shrink-0">${esc(rider.bestLap)}</span>
+            </p>
+          </div>
+        </div>
+      </button>
+    `;
+  }).join("");
+
+  const extraWrap = extras.length
+    ? `<div class="grid grid-cols-1 ${extras.length === 1 ? "sm:grid-cols-1 max-w-sm" : "sm:grid-cols-2 max-w-2xl"} gap-4 sm:gap-5 mx-auto">${extraCards}</div>`
+    : "";
+
+  container.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-stretch">${topCards}</div>${extraWrap}`;
 }
 
 /* ------------------------------ standings table ------------------------------ */
