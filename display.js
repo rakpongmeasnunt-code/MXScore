@@ -22,6 +22,35 @@ const DEFAULT_CLOUD = {
 const MOTO1_POINTS = [20, 17, 15, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const MOTO2_POINTS = [25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 
+// Featured track: the map pin shared for the league's home track.
+const TRACK = {
+  name: "Prasit MX Track",
+  location: "Phnom Penh, Cambodia",
+  latitude: 11.6472208,
+  longitude: 104.7457575,
+  timezone: "Asia/Phnom_Penh",
+  utcOffset: "UTC+7",
+  mapsUrl: "https://maps.app.goo.gl/Y28FkcdxV7QAEz8E6",
+};
+
+// Free, key-less weather API with CORS enabled (Open-Meteo).
+const WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
+  + `?latitude=${TRACK.latitude}&longitude=${TRACK.longitude}`
+  + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+  + "&hourly=temperature_2m,weather_code,precipitation_probability"
+  + "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
+  + "&timezone=Asia%2FPhnom_Penh&forecast_days=2&wind_speed_unit=kmh";
+const WEATHER_CACHE_KEY = "mxscore.weather.v1";
+const WEATHER_TTL_MS = 5 * 60 * 1000;
+const WEATHER_RETRY_MS = 60 * 1000;
+
+const TRACK_TIME_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TRACK.timezone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+const TRACK_DATE_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: TRACK.timezone, weekday: "short", month: "short", day: "numeric", year: "numeric",
+});
+
 /* ------------------------------- formatting ------------------------------- */
 
 function esc(s) {
@@ -401,6 +430,13 @@ let riderFilter = "ALL";
 let classSignature = null;
 let modalRiderId = null;
 
+// Live track conditions (Open-Meteo), cached so the last reading survives offline.
+let weatherData = null;
+let weatherError = false;
+let weatherLoading = false;
+let weatherInFlight = null;
+let weatherLastAttempt = 0;
+
 /* ------------------------------ header ------------------------------ */
 
 function leagueTitleHtml(name) {
@@ -478,6 +514,7 @@ function tickClock() {
   }
   const el = $("raceClock");
   if (el) el.textContent = txt;
+  tickTrackClock();
 }
 
 /* ------------------------------ navigation ------------------------------ */
@@ -1030,67 +1067,382 @@ function openModalFromDirectory(riderId, cls) {
   openModalById(riderId, valid ? cls : currentClass);
 }
 
-/* ------------------------------ tracks & records ------------------------------ */
+/* ------------------------------ tracks & conditions ------------------------------ */
+
+function timeOfIso(iso) {
+  if (!iso) return "—";
+  const s = String(iso);
+  return s.length >= 16 ? s.slice(11, 16) : "—";
+}
+
+function trackClockParts() {
+  const now = new Date();
+  return { time: TRACK_TIME_FMT.format(now), date: TRACK_DATE_FMT.format(now) };
+}
+
+function tickTrackClock() {
+  const timeEl = $("trackLocalTime");
+  const dateEl = $("trackLocalDate");
+  if (!timeEl && !dateEl) return;
+  const p = trackClockParts();
+  if (timeEl) timeEl.textContent = p.time;
+  if (dateEl) dateEl.textContent = p.date;
+}
+
+function readWeatherCache() {
+  try {
+    const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    if (!j || j.track !== TRACK.name || typeof j.temp !== "number" || !isFinite(j.temp)) return null;
+    if (!Array.isArray(j.nextHours)) j.nextHours = [];
+    return j;
+  } catch (e) {
+    return null;
+  }
+}
+
+function fetchWeather(force) {
+  if (weatherInFlight) return weatherInFlight;
+  const now = Date.now();
+  if (!force) {
+    if (weatherError) {
+      if (now - weatherLastAttempt < WEATHER_RETRY_MS) return Promise.resolve();
+    } else if (weatherData && now - weatherLastAttempt < WEATHER_TTL_MS) {
+      return Promise.resolve();
+    }
+  }
+  weatherLastAttempt = now;
+  weatherLoading = true;
+  weatherInFlight = (async () => {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+    try {
+      const res = await fetch(WEATHER_URL, { signal: ctrl ? ctrl.signal : undefined, cache: "no-store" });
+      if (!res.ok) throw new Error("Weather request failed (" + res.status + ")");
+      const j = await res.json();
+      const cur = j && j.current;
+      if (!cur || typeof cur.temperature_2m !== "number") throw new Error("Invalid weather response");
+      const hourly = j.hourly || {};
+      const daily = j.daily || {};
+      const times = Array.isArray(hourly.time) ? hourly.time : [];
+      const nowHour = String(cur.time || "").slice(0, 13) + ":00";
+      let start = times.findIndex(t => t >= nowHour);
+      if (start < 0) start = 0;
+      const nextHours = times.slice(start, start + 6).map((t, offset) => {
+        const i = start + offset;
+        return {
+          time: t,
+          temp: hourly.temperature_2m && hourly.temperature_2m[i] != null ? hourly.temperature_2m[i] : null,
+          code: hourly.weather_code && hourly.weather_code[i] != null ? hourly.weather_code[i] : 0,
+          rain: hourly.precipitation_probability && hourly.precipitation_probability[i] != null ? hourly.precipitation_probability[i] : null,
+        };
+      });
+      weatherData = {
+        track: TRACK.name,
+        temp: cur.temperature_2m,
+        feels: cur.apparent_temperature != null ? cur.apparent_temperature : cur.temperature_2m,
+        humidity: cur.relative_humidity_2m != null ? cur.relative_humidity_2m : null,
+        wind: cur.wind_speed_10m != null ? cur.wind_speed_10m : null,
+        gusts: cur.wind_gusts_10m != null ? cur.wind_gusts_10m : null,
+        windDir: cur.wind_direction_10m != null ? cur.wind_direction_10m : null,
+        code: cur.weather_code != null ? cur.weather_code : 0,
+        isDay: cur.is_day != null ? cur.is_day : 1,
+        cloud: cur.cloud_cover != null ? cur.cloud_cover : null,
+        precip: cur.precipitation != null ? cur.precipitation : null,
+        rain: cur.rain != null ? cur.rain : null,
+        obsTime: cur.time || "",
+        high: daily.temperature_2m_max && daily.temperature_2m_max[0] != null ? daily.temperature_2m_max[0] : null,
+        low: daily.temperature_2m_min && daily.temperature_2m_min[0] != null ? daily.temperature_2m_min[0] : null,
+        sunrise: daily.sunrise && daily.sunrise[0] ? daily.sunrise[0] : null,
+        sunset: daily.sunset && daily.sunset[0] ? daily.sunset[0] : null,
+        nextHours,
+        fetchedAt: Date.now(),
+      };
+      weatherError = false;
+      try { localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(weatherData)); } catch (e) {}
+    } catch (e) {
+      weatherError = true;
+    } finally {
+      weatherLoading = false;
+      if (timer) clearTimeout(timer);
+      weatherInFlight = null;
+    }
+  })();
+  return weatherInFlight;
+}
+
+async function refreshWeather() {
+  await fetchWeather(true);
+  refreshAll();
+  if (weatherError) showToast(weatherData ? "Weather refresh failed — showing cached data" : "Weather refresh failed — check connection");
+  else showToast("Live track conditions updated");
+}
+
+function weatherAgeText(ts) {
+  if (!ts) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (mins < 1) return "Updated just now";
+  if (mins === 1) return "Updated 1 min ago";
+  if (mins < 60) return `Updated ${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Updated ${hrs} hr${hrs === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hrs / 24);
+  return `Updated ${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+function weatherCodeInfo(code) {
+  code = Number(code);
+  if (code === 0) return { label: "Clear Sky", short: "Clear", kind: "clear" };
+  if (code === 1) return { label: "Mainly Clear", short: "Mostly Clear", kind: "partly" };
+  if (code === 2) return { label: "Partly Cloudy", short: "Partly Cloudy", kind: "partly" };
+  if (code === 3) return { label: "Overcast", short: "Overcast", kind: "cloud" };
+  if (code === 45 || code === 48) return { label: "Fog", short: "Foggy", kind: "fog" };
+  if (code === 51 || code === 53 || code === 55) return { label: "Drizzle", short: "Drizzle", kind: "rain" };
+  if (code === 56 || code === 57) return { label: "Freezing Drizzle", short: "Drizzle", kind: "rain" };
+  if (code === 61) return { label: "Light Rain", short: "Rainy", kind: "rain" };
+  if (code === 63) return { label: "Moderate Rain", short: "Rainy", kind: "rain" };
+  if (code === 65) return { label: "Heavy Rain", short: "Rainy", kind: "rain" };
+  if (code === 66 || code === 67) return { label: "Freezing Rain", short: "Rainy", kind: "rain" };
+  if (code === 71 || code === 73 || code === 75 || code === 77) return { label: "Snow", short: "Snowy", kind: "snow" };
+  if (code === 80) return { label: "Light Showers", short: "Showers", kind: "rain" };
+  if (code === 81) return { label: "Rain Showers", short: "Showers", kind: "rain" };
+  if (code === 82) return { label: "Violent Rain Showers", short: "Showers", kind: "rain" };
+  if (code === 85 || code === 86) return { label: "Snow Showers", short: "Snowy", kind: "snow" };
+  if (code === 95) return { label: "Thunderstorm", short: "Stormy", kind: "storm" };
+  if (code === 96 || code === 99) return { label: "Thunderstorm with Hail", short: "Stormy", kind: "storm" };
+  return { label: "Mixed Conditions", short: "—", kind: "cloud" };
+}
+
+function tempBand(t) {
+  if (t == null || isNaN(t)) return "";
+  if (t >= 38) return "SCORCHING HOT";
+  if (t >= 34) return "VERY HOT";
+  if (t >= 29) return "HOT";
+  if (t >= 24) return "WARM";
+  if (t >= 20) return "MILD";
+  if (t >= 15) return "COOL";
+  if (t >= 10) return "CHILLY";
+  if (t >= 5) return "COLD";
+  return "FREEZING";
+}
+
+// Plain-language condition: combines temperature feel with wind / rain / storm.
+function trackConditionLabel(w) {
+  if (!w) return "—";
+  const info = weatherCodeInfo(w.code);
+  const base = tempBand(w.temp);
+  let mod = "";
+  if (info.kind === "storm") mod = "STORMY";
+  else if (info.kind === "snow") mod = "SNOWY";
+  else if (info.kind === "rain") mod = /drizzle/i.test(info.label) ? "DRIZZLE" : "RAINY";
+  else if (info.kind === "fog") mod = "FOGGY";
+  else if (w.wind != null && w.wind >= 25) mod = "WINDY";
+  else if (w.wind != null && w.wind >= 15) mod = "BREEZY";
+  if (base && mod) return `${base} & ${mod}`;
+  return base || mod || "—";
+}
+
+function conditionTone(label) {
+  const s = String(label || "");
+  if (/STORM|RAIN|SNOW|DRIZZLE/.test(s)) return { text: "text-sky-300", border: "border-sky-500/40" };
+  if (/HOT/.test(s)) return { text: "text-orange-400", border: "border-orange-500/40" };
+  if (/COLD|FREEZING|CHILLY/.test(s)) return { text: "text-sky-300", border: "border-sky-500/40" };
+  if (/WINDY|BREEZY/.test(s)) return { text: "text-teal-300", border: "border-teal-500/40" };
+  return { text: "text-mxBlue-bright", border: "border-mxBlue/40" };
+}
+
+function windDirLabel(deg) {
+  if (deg == null || isNaN(deg)) return "—";
+  const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  return dirs[Math.round((((Number(deg) % 360) + 360) % 360) / 22.5) % 16];
+}
+
+function weatherIcon(code, isDay, cls) {
+  const info = weatherCodeInfo(code);
+  const open = `<svg class="${cls || "w-6 h-6"}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`;
+  const close = "</svg>";
+  const sun = '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>';
+  const moon = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>';
+  const cloud = '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>';
+  const partly = '<path d="M12 2v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="M20 12h2"></path><path d="m19.07 4.93-1.41 1.41"></path><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"></path><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"></path>';
+  const rain = '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M16 14v6"></path><path d="M8 14v6"></path><path d="M12 16v6"></path>';
+  const snow = '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M8 15h.01"></path><path d="M8 19h.01"></path><path d="M12 17h.01"></path><path d="M12 21h.01"></path><path d="M16 15h.01"></path><path d="M16 19h.01"></path>';
+  const storm = '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"></path><path d="m13 12-3 5h4l-3 5"></path>';
+  const fog = '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M5 18h14"></path><path d="M7 22h10"></path>';
+  if (info.kind === "clear") return open + (Number(isDay) === 0 ? moon : sun) + close;
+  if (info.kind === "partly") return open + partly + close;
+  if (info.kind === "fog") return open + fog + close;
+  if (info.kind === "rain") return open + rain + close;
+  if (info.kind === "snow") return open + snow + close;
+  if (info.kind === "storm") return open + storm + close;
+  return open + cloud + close;
+}
 
 function renderTracks() {
   const container = $("tracksContainer");
   if (!container) return;
-  const classes = displayClasses();
 
-  if (!classes.length) {
-    container.innerHTML = `
-      <div class="md:col-span-2 p-10 rounded-2xl bg-mxCard border border-dashed border-mxBorder text-center">
-        <p class="font-display font-black italic text-2xl uppercase text-white">No records yet</p>
-        <p class="text-slate-400 text-xs mt-1">Add classes, riders and races in the scorer app and class records will appear here.</p>
-      </div>`;
-    return;
+  const w = weatherData;
+  const clock = trackClockParts();
+  const info = w ? weatherCodeInfo(w.code) : null;
+  const cond = w ? trackConditionLabel(w) : (weatherError ? "OFFLINE" : "LOADING");
+  const tone = w ? conditionTone(cond) : { text: "text-mxBlue-bright", border: "border-mxBorder" };
+
+  const tempStr = w ? Number(w.temp).toFixed(1) : "--";
+  const feelsStr = w ? Number(w.feels).toFixed(1) : "--";
+  const highLow = w && w.high != null && w.low != null
+    ? `High ${Number(w.high).toFixed(1)}°C / Low ${Number(w.low).toFixed(1)}°C`
+    : "Today's high / low unavailable";
+
+  const humidityStr = w && w.humidity != null ? Math.round(w.humidity) + "%" : "—";
+  const windStr = w && w.wind != null ? Number(w.wind).toFixed(1) + " km/h" : "—";
+  const gustStr = w && w.gusts != null ? Number(w.gusts).toFixed(1) + " km/h" : "—";
+  const windDir = w ? windDirLabel(w.windDir) : "—";
+  let windFeel = "Calm";
+  if (w && w.wind != null) {
+    windFeel = w.wind >= 40 ? "Very windy" : w.wind >= 25 ? "Windy" : w.wind >= 15 ? "Breezy" : w.wind >= 5 ? "Light breeze" : "Calm";
   }
+  const windSub = w ? `From ${windDir} • ${windFeel}` : "Wind direction";
+  const cloudStr = w && w.cloud != null ? Math.round(w.cloud) + "%" : "—";
+  const precipStr = w && w.precip != null ? Number(w.precip).toFixed(1) + " mm" : "—";
+  const sunLine = w && (w.sunrise || w.sunset)
+    ? `Sunrise ${timeOfIso(w.sunrise)} • Sunset ${timeOfIso(w.sunset)}`
+    : `${TRACK.location} • Live clock`;
 
-  container.innerHTML = classes.map(cls => {
-    const riders = state.riders.filter(r => r.klass === cls);
-    const races = allRaces().filter(r => r.className === cls);
-    const finishedCount = races.filter(r => r.status === "finished").length;
-    let best = null, bestRider = null;
-    races.forEach(race => {
-      raceRows(race).forEach(row => {
-        if (row.best != null && (best == null || row.best < best)) { best = row.best; bestRider = row.rider; }
-      });
-    });
-    const standings = computeStandings(cls);
-    const leader = standings[0];
-    const status = races.length && finishedCount === races.length ? "COMPLETED" : races.length ? "IN PROGRESS" : "SCHEDULED";
-    return `
-      <div class="p-5 rounded-2xl bg-mxCard border border-mxBorder space-y-4">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <span class="text-[11px] font-extrabold uppercase tracking-widest text-mxBlue-bright">${riders.length} Rider${riders.length === 1 ? "" : "s"} • ${races.length} Race${races.length === 1 ? "" : "s"}</span>
-            <h3 class="font-display font-black italic text-2xl text-white mt-0.5">${classChip(cls)}</h3>
+  const statusLabel = w ? (weatherError ? "CACHED" : "LIVE WEATHER") : (weatherError ? "OFFLINE" : "LOADING");
+  const statusClass = weatherError
+    ? "bg-amber-500/90 text-mxBlack"
+    : w ? "bg-mxRed text-white" : "bg-slate-700 text-slate-200";
+  const updatedText = w ? `${weatherError ? "Cached • " : ""}${weatherAgeText(w.fetchedAt)}` : "";
+
+  const metricTiles = [
+    { label: "Humidity", value: humidityStr, sub: "Relative humidity", accent: "text-white" },
+    { label: "Wind", value: windStr, sub: windSub, accent: "text-teal-300" },
+    { label: "Wind Gusts", value: gustStr, sub: "Peak gust speed", accent: "text-white" },
+    { label: "Cloud / Rain", value: cloudStr, sub: `${precipStr} precipitation now`, accent: "text-sky-300" },
+  ];
+
+  const hourlyHtml = w && w.nextHours && w.nextHours.length ? `
+    <div class="rounded-2xl bg-mxBlack border border-mxBorder p-4 sm:p-5">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400">Next Hours at the Track</span>
+        <span class="text-[10px] text-slate-500">Local time • Rain chance</span>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+        ${w.nextHours.map((h, i) => {
+          const hourLabel = i === 0 ? "NOW" : timeOfIso(h.time);
+          return `<div class="rounded-xl border ${i === 0 ? "border-mxBlue/60 bg-mxBlue/10" : "border-mxBorder bg-mxCard/70"} px-2.5 py-3 text-center">
+            <span class="block text-[10px] font-extrabold uppercase tracking-wider ${i === 0 ? "text-mxBlue-bright" : "text-slate-400"}">${esc(hourLabel)}</span>
+            <span class="flex items-center justify-center my-2 text-slate-200">${weatherIcon(h.code, 1, "w-6 h-6")}</span>
+            <span class="block font-display font-black italic text-xl leading-none text-white tabular">${h.temp != null ? Number(h.temp).toFixed(1) + "°" : "—"}</span>
+            <span class="block text-[10px] font-semibold text-sky-300 mt-1.5 tabular">${h.rain != null ? Math.round(h.rain) + "% rain" : "—"}</span>
+          </div>`;
+        }).join("")}
+      </div>
+    </div>` : "";
+
+  container.innerHTML = `
+    <div class="bg-mxCard border border-mxBorder rounded-2xl shadow-2xl overflow-hidden">
+      <!-- Track header -->
+      <div class="px-5 sm:px-6 py-4 border-b border-mxBorder bg-gradient-to-r from-mxBlue/15 via-transparent to-mxRed/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="w-10 h-10 rounded-xl bg-mxBlue/20 border border-mxBlue/40 text-mxBlue-bright flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          </span>
+          <div class="min-w-0">
+            <a href="${TRACK.mapsUrl}" target="_blank" rel="noopener" class="font-display font-black italic text-2xl uppercase text-white hover:text-mxBlue-bright transition-colors inline-flex items-center gap-1.5 leading-none">
+              ${esc(TRACK.name)}
+              <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg>
+            </a>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-1">${esc(TRACK.location)} • Live weather &amp; local time</p>
           </div>
-          <span class="px-2.5 py-1 rounded bg-mxBlack border border-mxBorder text-[10px] font-extrabold uppercase tracking-wider text-slate-300 shrink-0">${status}</span>
         </div>
-        <div class="grid grid-cols-2 gap-3 text-xs">
-          <div class="p-3 rounded-xl bg-mxBlack border border-mxBorder">
-            <span class="text-slate-400 block text-[10px] uppercase font-bold">Lap Record</span>
-            <strong class="text-mxBlue-bright text-sm tabular">${best != null ? fmt(best) : "—"}</strong>
-            <span class="block text-[10px] text-slate-500">${bestRider ? esc(bestRider.name) + " (#" + esc(bestRider.number) + ")" : "No laps yet"}</span>
-          </div>
-          <div class="p-3 rounded-xl bg-mxBlack border border-mxBorder">
-            <span class="text-slate-400 block text-[10px] uppercase font-bold">Championship Leader</span>
-            <strong class="text-white text-sm">${leader ? esc(leader.rider.name) : "—"}</strong>
-            <span class="block text-[10px] text-slate-500">${leader ? leader.points + " pts" : "No results yet"}</span>
-          </div>
-          <div class="p-3 rounded-xl bg-mxBlack border border-mxBorder">
-            <span class="text-slate-400 block text-[10px] uppercase font-bold">Riders</span>
-            <strong class="text-white text-sm tabular">${riders.length} entered</strong>
-          </div>
-          <div class="p-3 rounded-xl bg-mxBlack border border-mxBorder">
-            <span class="text-slate-400 block text-[10px] uppercase font-bold">Races</span>
-            <strong class="text-white text-sm tabular">${finishedCount} / ${races.length} finished</strong>
-          </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${statusClass} text-[10px] font-extrabold uppercase tracking-wider">
+            ${w && !weatherError ? '<span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse-fast"></span>' : ""}${statusLabel}
+          </span>
+          <span class="text-[10px] font-semibold text-slate-400">${esc(updatedText)}</span>
+          <button type="button" id="weatherRefreshBtn" onclick="refreshWeather()" title="Refresh live conditions" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-mxBlack border border-mxBorder hover:border-mxBlue text-slate-300 hover:text-white text-[10px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
+            Refresh
+          </button>
         </div>
       </div>
-    `;
-  }).join("");
+
+      <div class="p-5 sm:p-6 space-y-4 sm:space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+          <!-- Temperature & Condition -->
+          <div class="lg:col-span-2 relative overflow-hidden rounded-2xl border ${tone.border} bg-gradient-to-br from-slate-900 via-mxCard to-mxBlack p-5 sm:p-6">
+            <div class="relative z-10 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-5">
+              <div>
+                <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400">Current Temperature</span>
+                <div class="mt-2 flex items-start gap-1">
+                  <span class="font-display font-black italic text-6xl sm:text-7xl leading-[0.9] text-white tabular">${tempStr}</span>
+                  <span class="font-display font-black italic text-2xl sm:text-3xl ${tone.text} mt-1">°C</span>
+                </div>
+                <p class="text-xs font-semibold text-slate-400 mt-3">
+                  Feels like <strong class="text-white">${feelsStr}°C</strong>${w ? ` • ${esc(highLow)}` : ""}
+                </p>
+              </div>
+              <div class="flex flex-col items-start sm:items-end gap-2 shrink-0">
+                <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400">Condition</span>
+                <div class="flex items-center gap-2.5">
+                  ${w ? weatherIcon(w.code, w.isDay, "w-10 h-10 sm:w-11 sm:h-11 " + tone.text) : '<span class="w-10 h-10 sm:w-11 sm:h-11 rounded-full border-2 border-dashed border-slate-700"></span>'}
+                  <span class="font-display font-black italic text-2xl sm:text-3xl leading-none uppercase ${tone.text}">${esc(cond)}</span>
+                </div>
+                <span class="text-xs font-semibold text-slate-300">${w ? esc(info.label) : (weatherError ? "Weather service unreachable" : "Loading live conditions…")}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Local Time at the track -->
+          <div class="rounded-2xl border border-mxBorder bg-mxBlack p-5 sm:p-6 flex flex-col justify-between">
+            <span class="text-[10px] uppercase font-extrabold tracking-widest text-slate-400 flex items-center justify-between gap-2">
+              <span>Local Time</span>
+              <span class="text-mxBlue-bright">${TRACK.utcOffset}</span>
+            </span>
+            <div class="my-3">
+              <div id="trackLocalTime" class="font-display font-black italic text-5xl sm:text-6xl leading-none text-white tabular tracking-tight">${esc(clock.time)}</div>
+              <div id="trackLocalDate" class="text-xs font-semibold text-slate-300 mt-2">${esc(clock.date)}</div>
+            </div>
+            <p class="text-[11px] text-slate-500">${esc(sunLine)}</p>
+          </div>
+        </div>
+
+        <!-- Supporting conditions -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          ${metricTiles.map(t => `
+            <div class="p-4 rounded-xl bg-mxBlack border border-mxBorder">
+              <span class="text-slate-400 block text-[10px] uppercase font-extrabold tracking-widest">${esc(t.label)}</span>
+              <strong class="block ${t.accent} font-display font-black italic text-2xl sm:text-3xl leading-none mt-1.5 tabular">${esc(t.value)}</strong>
+              <span class="block text-[10px] sm:text-[11px] text-slate-500 font-semibold mt-1.5">${esc(t.sub)}</span>
+            </div>`).join("")}
+        </div>
+
+        ${hourlyHtml}
+
+        ${!w ? `
+        <div class="rounded-2xl border ${weatherError ? "border-amber-500/40 bg-amber-500/10" : "border-mxBorder bg-mxBlack"} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            ${weatherError
+              ? '<span class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"></path><path d="M12 17h.01"></path><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path></svg></span>'
+              : '<span class="w-9 h-9 rounded-xl bg-mxBlue/15 border border-mxBlue/40 text-mxBlue-bright flex items-center justify-center shrink-0"><svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span>'}
+            <div>
+              <p class="font-display font-black italic text-lg uppercase text-white leading-none">${weatherError ? "Live conditions unavailable" : "Loading live conditions"}</p>
+              <p class="text-xs text-slate-400 mt-1">${weatherError ? "Could not reach the live weather service. It retries automatically, or tap Refresh." : "Fetching temperature, wind and sky conditions for Prasit MX Track."}</p>
+            </div>
+          </div>
+          <button type="button" onclick="refreshWeather()" class="px-4 py-2 rounded-lg bg-mxBlue hover:bg-mxBlue-bright text-white text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer shrink-0">${weatherError ? "Try Again" : "Refresh"}</button>
+        </div>` : ""}
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[10px] text-slate-500 pt-1">
+          <span>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="text-slate-400 hover:text-mxBlue-bright underline underline-offset-2">Open-Meteo.com</a> • Refreshes every 5 minutes</span>
+          <span>${w && w.obsTime ? `Data time: ${esc(String(w.obsTime).replace("T", " "))} local` : ""}</span>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 /* ------------------------------ standings & rules ------------------------------ */
@@ -1284,8 +1636,10 @@ async function syncTiming() {
   const icon = $("refreshIcon");
   icon.classList.add("animate-spin");
   const started = Date.now();
+  const weatherPromise = fetchWeather(true);
   await fetchCloud();
   refreshAll();
+  weatherPromise.then(() => { if (currentView === "tracks") refreshAll(); });
   const wait = Math.max(0, 600 - (Date.now() - started));
   setTimeout(() => {
     icon.classList.remove("animate-spin");
@@ -1351,12 +1705,15 @@ function setupEventListeners() {
 
 function init() {
   setupEventListeners();
+  weatherData = readWeatherCache();
   refreshAll();
   tickClock();
   setInterval(tickClock, 1000);
   setInterval(refreshAll, 1500);
   fetchCloud().then(refreshAll);
   setInterval(fetchCloud, 2000);
+  fetchWeather().then(refreshAll);
+  setInterval(() => { fetchWeather().then(refreshAll); }, 60000);
 }
 
 init();

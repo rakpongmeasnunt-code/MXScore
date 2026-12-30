@@ -58,7 +58,7 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
   - **Leaderboard** — class tabs (with class colour markers), top-5 **Podium Leaders** (large 1st–3rd cards plus slightly smaller 4th & 5th place cards, all with rider profile pictures), rider search, and a sortable standings table with Heat 1, Heat 2, Best Lap, Gap, Total Pts and a **View** telemetry panel. Rider photos and bike colours appear beside each name.
   - **Schedule & Events** — one card per event in the shared league, with rounds, race counts, status (upcoming / in progress / live now / completed) and the round winner.
   - **Riders & Teams** — filterable directory of every rider; click a card to open their telemetry.
-  - **Tracks & Conditions** — per-class lap records, championship leader, roster size and race progress.
+  - **Tracks & Conditions** — live weather, temperature, local time and riding condition (e.g. hot, windy, rainy) for **Prasit MX Track** (from Open-Meteo, refreshed every 5 minutes), plus humidity, wind/gusts, cloud cover, today's high/low, sunrise/sunset and a short hourly forecast.
   - **Standings & Rules** — season points by round for the selected class (top 6) and the scoring table from Settings.
 - **Rider telemetry modal** — total points, best lap, Heat 1 / Heat 2, gap to leader, lap-by-lap times (personal best highlighted), average lap, consistency rating and race wins.
 - **Live data:** the page reads the shared Supabase league and refreshes every 1.5 seconds. The header shows a pulsing **LIVE** badge, the active race and lap, the live race clock and the **Sync** button. Click column headers to sort, and use the class tabs or search to filter the table.
