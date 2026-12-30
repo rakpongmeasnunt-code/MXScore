@@ -53,13 +53,19 @@ Change it (or turn PIN sign-in off) in **Settings → Scorer sign-in**. The demo
 - Export any race's results to CSV.
 
 ### Public display
-- Click **View live leaderboard** on the sign-in screen (no PIN needed) or the **monitor** button in the top bar to open a full-screen, auto-refreshing racing-style display — perfect for a TV or projector at the track.
-- **Standings** tab: dark motorsport theme with a top-3 **podium showcase**, class tabs (e.g. Pro 250, Semi Pro…), a rider search box, and a sortable standings table (click column headers). Pick **All classes** for the overall table or one class to isolate that championship.
-- **Live race** tab: provisional results as laps are recorded — position, laps, total time, gap and best lap, with DNF/DNS tags.
-- Press **F** for true fullscreen, or **Esc** to exit.
+- Click **View live leaderboard** on the sign-in screen (no PIN needed) or the **monitor** button in the top bar to open the standalone public display (`display.html`) — perfect for a TV or projector at the track. It is read-only for visitors and needs no sign-in.
+- The design replicates the Cambodia Motocross 2026 leaderboard reference: dark motorsport theme, racing-grid background, slanted podium badges, Barlow Condensed italic headings and Inter body text, and five views:
+  - **Leaderboard** — class tabs (with class colour markers), top-3 **Podium Leaders**, rider search, and a sortable standings table with Heat 1, Heat 2, Best Lap, Gap, Total Pts and a **View** telemetry panel. Rider photos and bike colours appear beside each name.
+  - **Schedule & Events** — one card per event in the shared league, with rounds, race counts, status (upcoming / in progress / live now / completed) and the round winner.
+  - **Riders & Teams** — filterable directory of every rider; click a card to open their telemetry.
+  - **Tracks & Conditions** — per-class lap records, championship leader, roster size and race progress.
+  - **Standings & Rules** — season points by round for the selected class (top 6) and the scoring table from Settings.
+- **Rider telemetry modal** — total points, best lap, Heat 1 / Heat 2, gap to leader, lap-by-lap times (personal best highlighted), average lap, consistency rating and race wins.
+- **Live data:** the page reads the shared Supabase league and refreshes every 1.5 seconds. The header shows a pulsing **LIVE** badge, the active race and lap, the live race clock and the **Sync** button. Click column headers to sort, and use the class tabs or search to filter the table.
+- Press **F** for true fullscreen. **Esc** closes the telemetry modal or mobile menu, or exits fullscreen. On phones, navigation moves into the slide-out drawer.
 
 ### Shared league (cloud sync)
-- This site is **already connected** to a Supabase project (league code `mxscore`). Everyone who opens the site **auto-syncs every 5 seconds** — no cables needed.
+- This site is **already connected** to a Supabase project (league code `mxscore`). Everyone who opens the app **auto-syncs every 5 seconds**, and the public display refreshes every 1.5 seconds — no cables needed.
 - **Read-only by default:** viewers see the live leaderboard but cannot edit anything. The **scorer** unlocks writing by entering the **sync key** in **Settings → Shared league**.
 - The scorer device creates the league (first time it connects) and records laps; everyone else pulls the live standings.
 
@@ -99,6 +105,8 @@ Everything is stored in the browser's `localStorage` under `mxscore.v1`.
 | `index.html` | App layout and markup |
 | `styles.css` | Theme, layout and responsive styles |
 | `app.js` | Application logic, local data, timing and cloud sync |
+| `display.html` | Standalone public leaderboard page (reference-exact racing design) |
+| `display.js` | Public display data bridge, rendering and interactions |
 | `supabase-setup.sql` | Database schema and functions to run once in Supabase |
 | `Open MXScore.bat` | Launch in the default browser |
 | `Open MXScore (App Mode).bat` | Launch in a dedicated Edge app window |

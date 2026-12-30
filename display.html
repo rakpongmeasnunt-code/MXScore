@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Leaderboard</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230055FF'/%3E%3Cpath d='M18 50V14c8-4 16 4 28 0v22c-12 4-20-4-28 0' fill='none' stroke='white' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Barlow Condensed for crisp motorsport typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,800;1,900&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['"Barlow Condensed"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            mxBlue: {
+              DEFAULT: '#0055FF',
+              bright: '#0066FF',
+              dark: '#003BB3',
+              glow: 'rgba(0, 85, 255, 0.35)',
+            },
+            mxRed: {
+              DEFAULT: '#E11D48',
+              bright: '#FF1E42',
+            },
+            mxBlack: '#05080F',
+            mxCard: '#0B1120',
+            mxBorder: '#1E293B',
+          },
+          animation: {
+            'pulse-fast': 'pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Subtle racing checkered accent pattern */
+    .racing-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(0, 85, 255, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0, 85, 255, 0.08) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    /* Diagonal motorsport slant clip */
+    .slant-badge {
+      clip-path: polygon(8px 0%, 100% 0%, calc(100% - 8px) 100%, 0% 100%);
+    }
+    /* Custom scrollbar for table */
+    ::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #05080F;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1E293B;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #0055FF;
+    }
+    /* Tabular numbers for lap times & points */
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-mxBlack text-white font-sans antialiased min-h-screen flex flex-col selection:bg-mxBlue selection:text-white">
+
+  <!-- TOP HIGH-CONTRAST HEADER -->
+  <header class="sticky top-0 z-40 bg-mxBlack/95 backdrop-blur-md border-b-2 border-mxBlue shadow-lg shadow-mxBlue/10">
+    <!-- Top accent bar -->
+    <div class="h-1.5 w-full bg-gradient-to-r from-mxBlue via-white to-mxRed"></div>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <!-- Brand / Logo -->
+        <div class="flex items-center gap-3.5">
+          <div class="relative flex items-center justify-center w-11 h-11 rounded-lg bg-mxBlue shadow-lg shadow-mxBlue/40 shrink-0 border border-white/20">
+            <!-- Inline SVG Motocross Emblem -->
+            <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
+              <line x1="4" y1="22" x2="4" y2="15"></line>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h1 id="leagueTitle" class="font-display font-black italic text-2xl sm:text-3xl tracking-tight leading-none text-white">
+                Live Leaderboard
+              </h1>
+              <!-- Live Status Badge -->
+              <span id="liveBadge" style="display:none" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-mxRed text-white text-[11px] font-extrabold uppercase tracking-wider shadow-md shadow-mxRed/30">
+                <span class="w-2 h-2 rounded-full bg-white animate-pulse-fast"></span>
+                LIVE
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 font-medium mt-0.5 flex items-center gap-2 flex-wrap">
+              <span id="headerEvent">Loading…</span>
+              <span class="hidden sm:inline text-slate-600">•</span>
+              <span id="headerRaceInfo" class="text-mxBlue-bright font-semibold">Live timing</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Header Right: Quick Race Info -->
+        <div class="flex items-center gap-2 sm:gap-3 self-start md:self-auto">
+          <div class="px-3 py-1.5 rounded-lg bg-mxCard border border-mxBorder text-xs">
+            <span class="text-slate-400 uppercase font-semibold tracking-wider block text-[10px]">Riders</span>
+            <span id="headerRiders" class="text-white font-bold tabular">0 ACTIVE</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-lg bg-mxCard border border-mxBorder text-xs">
+            <span class="text-slate-400 uppercase font-semibold tracking-wider block text-[10px]">Race Clock</span>
+            <span id="raceClock" class="text-mxBlue-bright font-bold tabular">—</span>
+          </div>
+          <button id="refreshBtn" onclick="syncTiming()" title="Refresh live timing"
+            class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-mxBlue hover:bg-mxBlue-bright active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider transition-all shadow-md shadow-mxBlue/30 cursor-pointer">
+            <svg id="refreshIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
+              <path d="M21 3v5h-5"></path>
+            </svg>
+            <span class="hidden sm:inline">Sync</span>
+          </button>
+          <!-- Mobile Hamburger Menu Button -->
+          <button id="mobileMenuBtn" onclick="toggleMobileMenu()" aria-label="Open navigation menu"
+            class="lg:hidden flex items-center justify-center p-2.5 rounded-lg bg-mxCard border border-mxBorder hover:border-mxBlue text-white transition-colors cursor-pointer">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Main Navigation Bar -->
+      <nav aria-label="Main navigation" class="hidden lg:flex items-center gap-1.5 mt-3 pt-3 border-t border-mxBorder/80">
+        <button data-nav="leaderboard" onclick="switchView('leaderboard')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer bg-mxBlue text-white shadow-md shadow-mxBlue/30">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+          Leaderboard
+        </button>
+        <button data-nav="schedule" onclick="switchView('schedule')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/80">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          Schedule &amp; Events
+        </button>
+        <button data-nav="riders" onclick="switchView('riders')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/80">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          Riders &amp; Teams
+        </button>
+        <button data-nav="tracks" onclick="switchView('tracks')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/80">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          Tracks &amp; Conditions
+        </button>
+        <button data-nav="standings" onclick="switchView('standings')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/80">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          Standings &amp; Rules
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MOBILE SLIDE-OUT DRAWER MENU -->
+  <div id="mobileMenuOverlay" class="fixed inset-0 z-50 hidden lg:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
+    <div onclick="toggleMobileMenu(false)" class="absolute inset-0 bg-black/75 backdrop-blur-sm"></div>
+    <div class="relative w-72 max-w-[82vw] h-full bg-mxCard border-r-2 border-mxBlue shadow-2xl flex flex-col">
+      <div class="h-1.5 w-full bg-gradient-to-r from-mxBlue via-white to-mxRed"></div>
+      <div class="p-4 border-b border-mxBorder flex items-center justify-between">
+        <div class="min-w-0">
+          <span id="mobileLeagueTitle" class="font-display font-black italic text-xl text-white tracking-tight block leading-none truncate">
+            Live Leaderboard
+          </span>
+          <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Main Menu</span>
+        </div>
+        <button onclick="toggleMobileMenu(false)" class="p-2 rounded-lg bg-slate-800 hover:bg-mxRed text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0" aria-label="Close menu">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="p-3 space-y-1.5 flex-1 overflow-y-auto">
+        <button data-nav="leaderboard" onclick="switchView('leaderboard'); toggleMobileMenu(false);" class="nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer bg-mxBlue text-white shadow-md shadow-mxBlue/30">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+          Leaderboard
+        </button>
+        <button data-nav="schedule" onclick="switchView('schedule'); toggleMobileMenu(false);" class="nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          Schedule &amp; Events
+        </button>
+        <button data-nav="riders" onclick="switchView('riders'); toggleMobileMenu(false);" class="nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+          Riders &amp; Teams
+        </button>
+        <button data-nav="tracks" onclick="switchView('tracks'); toggleMobileMenu(false);" class="nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          Tracks &amp; Conditions
+        </button>
+        <button data-nav="standings" onclick="switchView('standings'); toggleMobileMenu(false);" class="nav-btn-mobile w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+          Standings &amp; Rules
+        </button>
+      </div>
+      <div class="p-4 border-t border-mxBorder bg-mxBlack/60">
+        <div class="flex items-center gap-2 text-xs text-slate-400">
+          <span class="w-2 h-2 rounded-full bg-mxRed animate-pulse-fast shrink-0"></span>
+          <span id="mobileLiveLine"><span class="font-bold text-white">Live timing</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 racing-grid-bg">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8">
+
+      <!-- VIEW 1: LEADERBOARD (Default Active) -->
+      <div id="view-leaderboard" class="app-view space-y-8">
+      <!-- CONTROLS BAR: Class Filter Tabs + Search Input -->
+      <section class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-mxCard/90 border border-mxBorder rounded-2xl p-3 sm:p-4 shadow-xl">
+        <!-- Class Filter Tabs -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0" id="classTabs" role="tablist" aria-label="Race classes">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <!-- Search Bar -->
+        <div class="relative w-full lg:w-80">
+          <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search rider name, # or bike..."
+            class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-mxBlack border border-mxBorder focus:border-mxBlue focus:ring-2 focus:ring-mxBlue/40 text-sm text-white placeholder-slate-500 outline-none transition-all font-medium"
+          />
+          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer" title="Clear search">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- TOP 3 PODIUM SHOWCASE -->
+      <section aria-label="Top 3 Podium">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2.5">
+            <span class="w-1.5 h-6 bg-mxBlue rounded-full"></span>
+            <h2 class="font-display font-black italic text-2xl sm:text-3xl tracking-tight uppercase">
+              Podium <span class="text-mxBlue-bright">Leaders</span>
+            </h2>
+          </div>
+          <span id="podiumClassLabel" class="text-xs font-extrabold uppercase tracking-widest px-3 py-1 rounded bg-mxBlue/15 text-mxBlue-bright border border-mxBlue/40">
+            Class
+          </span>
+        </div>
+
+        <!-- Podium Grid: responsive, P1 highlighted center on desktop -->
+        <div id="podiumContainer" class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </section>
+
+      <!-- INTERACTIVE LEADERBOARD TABLE -->
+      <section class="bg-mxCard border border-mxBorder rounded-2xl shadow-2xl overflow-hidden">
+        <!-- Table Header Bar -->
+        <div class="px-4 sm:px-6 py-4 border-b border-mxBorder flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-mxBlue/15 via-transparent to-mxRed/10">
+          <div class="flex items-center gap-3">
+            <h2 class="font-display font-black italic text-xl sm:text-2xl tracking-tight uppercase text-white">
+              Official Standings
+            </h2>
+            <span id="riderCountBadge" class="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300">
+              0 Riders
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 font-medium">
+            Click column headers to sort • Click any rider row for <span class="text-white font-semibold">telemetry &amp; lap times</span>
+          </p>
+        </div>
+
+        <!-- Responsive Scroll Container -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[860px]">
+            <thead>
+              <tr class="bg-mxBlack/80 border-b border-mxBorder text-[11px] font-extrabold uppercase tracking-wider text-slate-400 select-none">
+                <th class="py-3.5 px-4 cursor-pointer hover:text-white transition-colors" onclick="handleSort('pos')">
+                  <div class="flex items-center gap-1">Pos <span id="sort-pos" class="text-mxBlue-bright">▲</span></div>
+                </th>
+                <th class="py-3.5 px-4 cursor-pointer hover:text-white transition-colors" onclick="handleSort('number')">
+                  <div class="flex items-center gap-1">Rider # <span id="sort-number"></span></div>
+                </th>
+                <th class="py-3.5 px-4 cursor-pointer hover:text-white transition-colors" onclick="handleSort('name')">
+                  <div class="flex items-center gap-1">Rider Name <span id="sort-name"></span></div>
+                </th>
+                <th class="py-3.5 px-4">Team / Bike</th>
+                <th class="py-3.5 px-4 text-right cursor-pointer hover:text-white transition-colors" onclick="handleSort('heat1')">
+                  <div class="flex items-center justify-end gap-1">Heat 1 <span id="sort-heat1"></span></div>
+                </th>
+                <th class="py-3.5 px-4 text-right cursor-pointer hover:text-white transition-colors" onclick="handleSort('heat2')">
+                  <div class="flex items-center justify-end gap-1">Heat 2 <span id="sort-heat2"></span></div>
+                </th>
+                <th class="py-3.5 px-4 text-right cursor-pointer hover:text-white transition-colors" onclick="handleSort('bestLapSec')">
+                  <div class="flex items-center justify-end gap-1">Best Lap <span id="sort-bestLapSec"></span></div>
+                </th>
+                <th class="py-3.5 px-4 text-right">Gap</th>
+                <th class="py-3.5 px-4 text-right cursor-pointer hover:text-white transition-colors" onclick="handleSort('totalPoints')">
+                  <div class="flex items-center justify-end gap-1 text-white">Total Pts <span id="sort-totalPoints"></span></div>
+                </th>
+                <th class="py-3.5 px-4 text-center">Stats</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardBody" class="divide-y divide-mxBorder/70 text-sm">
+              <!-- Populated dynamically by JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Empty Search State -->
+        <div id="emptyState" class="hidden py-14 px-6 text-center">
+          <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center mx-auto mb-3 text-slate-400">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          </div>
+          <p id="emptyStateTitle" class="text-white font-bold text-base">No riders match your search</p>
+          <p id="emptyStateSub" class="text-slate-400 text-xs mt-1">Try searching a different rider name, bike manufacturer, or race number.</p>
+          <button id="emptyStateReset" onclick="clearSearch()" class="mt-4 px-4 py-2 rounded-lg bg-mxBlue hover:bg-mxBlue-bright text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
+            Reset Search
+          </button>
+        </div>
+      </section>
+      </div> <!-- End #view-leaderboard -->
+
+      <!-- VIEW 2: SCHEDULE & EVENTS -->
+      <div id="view-schedule" class="app-view hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-1.5 h-7 bg-mxBlue rounded-full"></span>
+            <div>
+              <h2 class="font-display font-black italic text-3xl tracking-tight uppercase leading-none">
+                <span id="scheduleYear">2026</span> <span class="text-mxBlue-bright">Schedule &amp; Events</span>
+              </h2>
+              <p id="scheduleSub" class="text-xs text-slate-400 mt-1">Official League Calendar</p>
+            </div>
+          </div>
+          <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-mxRed/15 border border-mxRed/50 text-mxRed-bright text-xs font-extrabold uppercase tracking-wider self-start">
+            <span class="w-2 h-2 rounded-full bg-mxRed animate-pulse-fast"></span>
+            <span id="scheduleBadgeText">No Events Yet</span>
+          </span>
+        </div>
+
+        <div id="scheduleContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- VIEW 3: RIDERS & TEAMS -->
+      <div id="view-riders" class="app-view hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-1.5 h-7 bg-mxBlue rounded-full"></span>
+            <div>
+              <h2 class="font-display font-black italic text-3xl tracking-tight uppercase leading-none">
+                Riders &amp; <span class="text-mxBlue-bright">Teams Directory</span>
+              </h2>
+              <p class="text-xs text-slate-400 mt-1">Click any rider card to inspect full lap times &amp; telemetry</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0" id="riderFilters">
+            <!-- Populated dynamically by JS -->
+          </div>
+        </div>
+
+        <div id="ridersDirectoryContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- VIEW 4: TRACKS & CONDITIONS -->
+      <div id="view-tracks" class="app-view hidden space-y-6">
+        <div class="flex items-center gap-2.5">
+          <span class="w-1.5 h-7 bg-mxBlue rounded-full"></span>
+          <div>
+            <h2 class="font-display font-black italic text-3xl tracking-tight uppercase leading-none">
+              Tracks &amp; <span class="text-mxBlue-bright">Conditions</span>
+            </h2>
+            <p id="tracksSub" class="text-xs text-slate-400 mt-1">Official lap records, class rosters, and season telemetry</p>
+          </div>
+        </div>
+
+        <div id="tracksContainer" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- VIEW 5: STANDINGS & RULES -->
+      <div id="view-standings" class="app-view hidden space-y-6">
+        <div class="flex items-center gap-2.5">
+          <span class="w-1.5 h-7 bg-mxBlue rounded-full"></span>
+          <div>
+            <h2 class="font-display font-black italic text-3xl tracking-tight uppercase leading-none">
+              Championship <span class="text-mxBlue-bright">Standings &amp; Rules</span>
+            </h2>
+            <p id="standingsSub" class="text-xs text-slate-400 mt-1">Season points and official scoring format</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <!-- Season Standings Table -->
+          <div class="lg:col-span-2 bg-mxCard border border-mxBorder rounded-2xl overflow-hidden shadow-xl">
+            <div class="px-5 py-4 border-b border-mxBorder bg-gradient-to-r from-mxBlue/15 via-transparent to-mxRed/10">
+              <h3 id="seasonTitle" class="font-display font-black italic text-xl uppercase text-white">Season Points</h3>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse min-w-[540px]">
+                <thead id="seasonHead">
+                  <tr class="bg-mxBlack/80 border-b border-mxBorder text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                    <th class="py-3 px-4">Pos</th>
+                    <th class="py-3 px-4">Rider</th>
+                    <th class="py-3 px-4 text-right text-white">Total</th>
+                  </tr>
+                </thead>
+                <tbody id="seasonStandingsBody" class="divide-y divide-mxBorder/70 text-sm">
+                  <!-- Populated dynamically by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Official Scoring Rules Card -->
+          <div class="bg-mxCard border border-mxBorder rounded-2xl p-5 shadow-xl space-y-4">
+            <h3 class="font-display font-black italic text-xl uppercase text-white border-b border-mxBorder pb-3">
+              Race Scoring <span class="text-mxBlue-bright">Rules</span>
+            </h3>
+            <p id="rulesText" class="text-xs text-slate-400 leading-relaxed">
+              Each championship round consists of <strong class="text-white">scored motos</strong>. Points from every finished moto are added to the championship total.
+            </p>
+            <div class="grid grid-cols-2 gap-2 text-xs" id="rulesGrid">
+              <!-- Populated dynamically by JS -->
+            </div>
+            <div class="p-3 rounded-xl bg-mxBlue/10 border border-mxBlue/40 text-xs text-slate-300">
+              <strong class="text-mxBlue-bright block mb-0.5 uppercase tracking-wider text-[10px]">Tie-Breaker Rule</strong>
+              <span id="tieText">In the event of a points tie, the rider with more race wins takes the higher position (then more podiums).</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="border-t border-mxBorder bg-mxBlack py-5 px-4">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <p id="footerCopy" class="font-semibold text-slate-400">
+        Official Live Timing
+      </p>
+      <p id="footerNote">Live timing data • Updated automatically</p>
+    </div>
+  </footer>
+
+  <!-- RIDER STATS & LAP TIMES MODAL -->
+  <div id="riderModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="relative w-full max-w-2xl bg-mxCard border-2 border-mxBlue rounded-2xl shadow-2xl shadow-mxBlue/25 overflow-hidden max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150">
+      <!-- Top Color Strip -->
+      <div class="h-1.5 w-full bg-gradient-to-r from-mxBlue via-white to-mxRed"></div>
+
+      <!-- Modal Header -->
+      <div class="p-5 sm:p-6 border-b border-mxBorder flex items-start justify-between gap-4 bg-mxBlack/60">
+        <div class="flex items-center gap-4 min-w-0">
+          <img id="modalRiderPhoto" alt="" class="hidden w-16 h-16 rounded-xl object-cover border border-mxBorder shrink-0" />
+          <div id="modalRiderNumber" class="font-display font-black italic text-4xl sm:text-5xl px-4 py-2 rounded-xl bg-mxBlue text-white leading-none shadow-lg shadow-mxBlue/40 border border-white/20 shrink-0">
+            #101
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="modalPosBadge" class="px-2 py-0.5 rounded bg-mxRed text-white text-[10px] font-black uppercase tracking-wider">P1</span>
+              <span id="modalClassBadge" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold uppercase tracking-wider">Class</span>
+            </div>
+            <h3 id="modalRiderName" class="font-display font-black italic text-2xl sm:text-3xl text-white leading-tight mt-1 truncate">
+              Rider Name
+            </h3>
+            <p id="modalTeamBike" class="text-xs sm:text-sm text-mxBlue-bright font-semibold truncate">
+              Team • Bike
+            </p>
+          </div>
+        </div>
+        <button onclick="closeModal()" class="p-2 rounded-lg bg-slate-800 hover:bg-mxRed text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0" aria-label="Close modal">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 sm:p-6 overflow-y-auto space-y-6">
+        <!-- Key Stats Grid -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="p-3.5 rounded-xl bg-mxBlack border border-mxBorder">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Points</span>
+            <span id="modalTotalPts" class="block font-display font-black text-3xl text-white tabular mt-0.5">0</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-mxBlack border border-mxBorder">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Best Lap</span>
+            <span id="modalBestLap" class="block font-display font-black text-2xl text-mxBlue-bright tabular mt-1">—</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-mxBlack border border-mxBorder">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Heat 1 / Heat 2</span>
+            <span id="modalHeats" class="block font-display font-black text-2xl text-white tabular mt-1">— / —</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-mxBlack border border-mxBorder">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Gap to Leader</span>
+            <span id="modalGap" class="block font-display font-black text-2xl text-mxRed tabular mt-1">—</span>
+          </div>
+        </div>
+
+        <!-- Lap-by-Lap Telemetry Table -->
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+              <span class="w-1.5 h-4 bg-mxBlue rounded-full"></span>
+              <span id="modalLapTitle">Lap Times</span>
+            </h4>
+            <span class="text-[11px] font-semibold text-slate-400">Personal Best Highlighted in Blue</span>
+          </div>
+          <div class="bg-mxBlack border border-mxBorder rounded-xl overflow-hidden">
+            <div id="modalLapsList" class="grid grid-cols-3 sm:grid-cols-5 gap-px bg-mxBorder">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Sector Split Bar -->
+        <div class="p-4 rounded-xl bg-mxBlack border border-mxBorder">
+          <div class="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+            <span id="modalAvgLabel">Average Lap</span>
+            <span id="modalAvgSpeed" class="text-white tabular">—</span>
+          </div>
+          <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+            <div id="modalSpeedBar" class="h-full bg-gradient-to-r from-mxBlue to-mxBlue-bright rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500 mt-2 font-medium">
+            <span>Consistency Rating: <strong id="modalConsistency" class="text-white">—</strong></span>
+            <span>Race Wins: <strong id="modalWins" class="text-mxBlue-bright">0</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-4 border-t border-mxBorder bg-mxBlack/60 flex justify-end">
+        <button onclick="closeModal()" class="px-5 py-2.5 rounded-xl bg-mxBlue hover:bg-mxBlue-bright text-white text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer">
+          Close Telemetry
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification (non-intrusive replacement for alerts) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 px-4 py-3 rounded-xl bg-mxCard border-l-4 border-mxBlue shadow-2xl text-sm font-semibold text-white">
+    <span class="w-2 h-2 rounded-full bg-mxBlue-bright animate-pulse"></span>
+    <span id="toastText">Live timing synchronized</span>
+  </div>
+
+  <script src="display.js"></script>
+</body>
+</html>

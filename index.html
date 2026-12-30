@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>MXScore</title>
   <meta name="theme-color" content="#0f172a" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,700;1,800;1,900&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23f97316'/%3E%3Cstop offset='1' stop-color='%23fb923c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M20 44V20l24 24V20' fill='none' stroke='white' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -175,32 +172,6 @@
         <div class="page-inner" id="racePage"></div>
       </section>
     </main>
-  </div>
-
-  <!-- PUBLIC DISPLAY -->
-  <div id="displayMode" class="display-mode" hidden>
-    <div class="disp-accent" aria-hidden="true"></div>
-    <header class="display-bar">
-      <div class="display-brand">
-        <span class="display-emblem" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-        </span>
-        <div class="display-title">
-          <div class="display-title-row">
-            <h1 class="display-league" id="displayLeague">Motocross League</h1>
-            <span class="display-live" id="displayLive" hidden><span class="display-live-dot"></span>LIVE</span>
-          </div>
-          <p class="display-sub" id="displaySub">Live timing &amp; championship standings</p>
-        </div>
-      </div>
-      <div class="display-controls">
-        <button class="display-tab" data-action="display-tab" data-tab="standings">Standings</button>
-        <button class="display-tab" data-action="display-tab" data-tab="race">Live race</button>
-        <button class="display-btn" data-action="display-fullscreen" title="Fullscreen (F)" aria-label="Toggle fullscreen">⛶</button>
-        <button class="display-btn" data-action="display-close" title="Exit (Esc)" aria-label="Exit display">✕</button>
-      </div>
-    </header>
-    <div class="display-body" id="displayBody"></div>
   </div>
 
   <!-- MODAL -->
