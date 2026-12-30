@@ -8,6 +8,6 @@ if not exist "%EDGE%" set "EDGE=%LocalAppData%\Microsoft\Edge\Application\msedge
 if exist "%EDGE%" (
   start "" "%EDGE%" --app="%URL%" --window-size=1440,900
 ) else (
-  start "" "%~dp0index.html"
+start "" "%~dp0display.html"
 )
 endlocal
